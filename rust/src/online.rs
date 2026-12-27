@@ -46,6 +46,29 @@ pub fn ics(text: &str, from: i64, to: i64, off: i64) -> Vec<Event> {
     }
     out.sort_by_key(|e| (e.start, !e.all_day)); out
 }
+// ---- a newer PlayIsland ----
+/// the number of a release that is newer than ours: "v2.1.2" is newer than "2.1.1". Test versions and anything else that is no plain number do not count
+fn newer(tag: &str, ours: &str) -> Option<String> {
+    let n = |s: &str| -> Option<[u32; 3]> { let v: Vec<u32> = s.trim().trim_start_matches(['v', 'V']).split('.').map(|p| p.parse().ok()).collect::<Option<_>>()?; (2..=3).contains(&v.len()).then(|| [v[0], v[1], v.get(2).copied().unwrap_or(0)]) };
+    (n(tag)? > n(ours)?).then(|| tag.trim().trim_start_matches(['v', 'V']).to_string())
+}
+/// what GitHub says about its latest release, if there is something to download in it
+fn release(s: &str, ours: &str) -> Option<String> { let v: serde_json::Value = serde_json::from_str(s).ok()?; if v["draft"] == true || v["prerelease"] == true || !v["assets"].as_array()?.iter().any(|a| a["name"] == "PlayIsland.exe") { return None; } newer(v["tag_name"].as_str()?, ours) }
+const DAY: f64 = 86400.0;
+/// how long until the next look, in s. A clock that was set back does not put it off for longer than a day
+fn until_next(last: f64, now: f64) -> f64 { if last > now { 0.0 } else { (last + DAY - now).max(0.0) } }
+fn update_file() -> std::path::PathBuf { data_dir().join("cache").join("update.json") }
+fn note_update(k: &str, v: serde_json::Value) { let mut j = read_json(&update_file()).filter(|j| j.is_object()).unwrap_or(serde_json::json!({})); j[k] = v; let _ = std::fs::create_dir_all(data_dir().join("cache")); let _ = std::fs::write(update_file(), j.to_string()); }
+/// this version was shown: it is not shown a second time
+pub fn update_told(v: &str) { note_update("told", v.into()); }
+/// once a day at most GitHub is asked for a newer version. Nothing is downloaded. Without an answer nothing is said, and the next try is a day later
+pub fn updates() { small_thread("updates", || { std::thread::sleep(Duration::from_secs(60)); loop {
+    let last = read_json(&update_file()).and_then(|j| j["at"].as_f64()).unwrap_or(0.0); let wait = until_next(last, unix());
+    // looks again every hour: a PC that slept does not count the time, and the switch in Settings can change
+    if wait > 0.0 || read_json(&data_dir().join("style.json")).map_or(false, |s| s["updateCheck"] == false) { std::thread::sleep(Duration::from_secs_f64(wait.clamp(60.0, 3600.0))); continue; }
+    note_update("at", unix().into()); let got = http("https://api.github.com/repos/lamjs06/PlayIsland/releases/latest"); let told = read_json(&update_file()).and_then(|j| j["told"].as_str().map(String::from));
+    match got { Ok(s) => match release(&s, env!("CARGO_PKG_VERSION")) { Some(v) => { log(&format!("updates: {v} is out")); if told.as_deref() != Some(&v) { send(Ev::Newer(v)); } } None => log("updates: this is the latest version") }, Err(_) => log("updates: no answer, next try tomorrow") }
+} }); }
 pub fn calendar_on() -> bool { data_dir().join("calendar.txt").exists() || data_dir().join("calendar.ics").exists() }
 /// calendar.txt holds the private Google link; it stays in that file and is never logged
 pub fn calendar() {
@@ -62,6 +85,12 @@ pub fn calendar_again() { if let Some(t) = AGAIN.get() { t.unpark(); } }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn finds_a_newer_version() {
+        for (t, o, w) in [("v2.1.2", "2.1.1", Some("2.1.2")), ("v2.1.1", "2.1.1", None), ("v2.1.0", "2.1.1", None), ("2.10.0", "2.9.9", Some("2.10.0")), ("v3.0", "2.1.1", Some("3.0")), ("v2.2.0-beta", "2.1.1", None), ("", "2.1.1", None), ("latest", "2.1.1", None), ("v99999999999.0.0", "2.1.1", None)] { assert_eq!(newer(t, o).as_deref(), w, "{t}"); } assert_eq!(newer("v0.0.1", env!("CARGO_PKG_VERSION")), None);
+        let j = |tag: &str, file: &str, more: &str| format!(r#"{{"tag_name":"{tag}","assets":[{{"name":"{file}"}}]{more}}}"#); assert_eq!(release(&j("v9.0.0", "PlayIsland.exe", ""), "2.1.1").as_deref(), Some("9.0.0")); assert_eq!(release(&j("v9.0.0", "notes.txt", ""), "2.1.1"), None, "nothing to download"); assert_eq!(release(&j("v9.0.0", "PlayIsland.exe", r#","draft":true"#), "2.1.1"), None);
+        for bad in ["", "null", "[]", "<html>", r#"{"message":"API rate limit exceeded"}"#, r#"{"tag_name":7,"assets":[]}"#] { assert_eq!(release(bad, "2.1.1"), None, "{bad}"); }
+    }
+    #[test] fn asks_once_a_day() { assert_eq!(until_next(0.0, 1e9), 0.0); assert_eq!(until_next(1e9, 1e9 + 10.0), DAY - 10.0); assert_eq!(until_next(1e9, 1e9 + DAY + 1.0), 0.0); assert_eq!(until_next(2e9, 1e9), 0.0, "the clock was wrong"); }
     #[test] fn reads_events() {
         let d = days(2026, 12, 22) * 86400; let c = "BEGIN:VEVENT\r\nDTSTART:20261222T020000Z\r\nDTEND:20261222T030000Z\r\nSUMMARY:Long na\r\n me\\, ok\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nDTSTART;TZID=Asia/Kuala_Lumpur:20261201T090000\r\nDTEND;TZID=Asia/Kuala_Lumpur:20261201T093000\r\nRRULE:FREQ=WEEKLY;BYDAY=TU,TH\r\nDESCRIPTION:Join https://meet.goo\r\n gle.com/abc-defg-hij\\nBye\r\nSUMMARY:Class\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20261222\r\nSUMMARY:Holiday\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nDTSTART:20261201T010000Z\r\nRRULE:FREQ=DAILY;COUNT=3\r\nSUMMARY:Over\r\nEND:VEVENT";
         let e = ics(c, d, d + 86400, 28800); assert_eq!(e.iter().map(|x| (x.start - d, x.title.as_str(), x.all_day)).collect::<Vec<_>>(), [(0, "Holiday", true), (32400, "Class", false), (36000, "Long name, ok", false)]); assert_eq!(e.iter().map(|x| x.link.as_deref()).collect::<Vec<_>>(), [None, Some("https://meet.google.com/abc-defg-hij"), None]);

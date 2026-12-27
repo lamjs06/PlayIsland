@@ -69,7 +69,7 @@ static class Program
             if (uninstall) { Sys.Root = Dir; Sys.Uninstall(); return 0; }
             Sys.Root = Dir;
             try { Sys.MoveStartupToTask(); } catch (Exception e) { Sys.Log("moving Start with Windows to a logon task", e); }
-            SettingsUi.Run(ver);
+            SettingsUi.Run(ver, arg == "updates");
             return 0;
         }
         catch (Exception e)

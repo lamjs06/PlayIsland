@@ -34,7 +34,8 @@ pub enum Ev { /// how bright the screen is beside an open page, 0 to 1
     Received(Vec<std::path::PathBuf>), /// the Uninstall page: which question it answers, how far it is, and what was found; a file or folder you chose for it
     Remove(u32, crate::remove::Step, Option<Box<crate::remove::Item>>), Chosen(std::path::PathBuf), /// a program hangs; none = it answers again
     Hung(Option<crate::needs::Hung>), /// which question, and whether it was right
-    Password(u32, bool), Call(CallInfo), Quit,
+    Password(u32, bool), Call(CallInfo), /// this version of PlayIsland is out
+    Newer(String), Quit,
 }
 pub struct CallInfo { pub who: Option<String>, pub muted: bool }
 #[derive(Clone, Copy, PartialEq, Debug)]

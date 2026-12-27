@@ -200,6 +200,7 @@ static class Sys
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr FindWindow(string cls, string title);
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
     // lock.ps1 hides the WacOS notch ("Ilha Dinamica") and draws its own; give it back when PlayIsland stops
+    public static bool HasWac() { return FindWindow("ShellBarraDeMenus", null) != IntPtr.Zero; }
     public static void WacNotch(bool show) { var h = FindWindow("ShellIlha", null); if (h != IntPtr.Zero) ShowWindow(h, show ? 8 : 0); }
     // FakeLockR.exe is the Rust app; without it the PowerShell one starts
     public static void StartLock()
@@ -394,10 +395,11 @@ partial class SettingsUi
         new[] { "Liquid Glass", "" }, new[] { "White", "#FFFFFF" }, new[] { "Pink", "#FF7AB8" }, new[] { "Orange", "#FFA24D" },
         new[] { "Yellow", "#FFD95A" }, new[] { "Green", "#63E68C" }, new[] { "Blue", "#64BCFF" }, new[] { "Purple", "#BC94FF" } };
 
-    public static void Run(string version)
+    public static void Run(string version, bool updates = false)
     {
         var app = new Application();
         var ui = new SettingsUi(); ui.version = version; ui.Build(); ui.Welcome();
+        if (updates) { ui.ShowPage("general"); ui.win.ContentRendered += delegate { ui.updText.BringIntoView(); }; }   // from the message on the island
         app.Run(ui.win);
     }
 
@@ -1120,6 +1122,7 @@ partial class SettingsUi
         updText = row.Hint; updText.Visibility = Visibility.Visible;
         updBtn = Btn("Check again", () => CheckUpdate(), "Btn");
         updBtn.Margin = new Thickness(16, 0, 0, 0); updBtn.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(updBtn, 1); row.Grid.Children.Add(updBtn);
+        AddRow(c, "Check for updates automatically", "Once a day, at GitHub. Nothing is downloaded before you press Update now.", Switch(On("updateCheck"), sw => { style["updateCheck"] = sw.IsChecked == true; Save(); Say("Check for updates automatically: " + (sw.IsChecked == true ? "on" : "off")); }));
         updNotes = Tx("", 12, "Label"); updNotes.LineHeight = 17; updNotes.Margin = new Thickness(6, 16, 0, 0); p.Children.Add(updNotes);
         var n = Note("Updating keeps your password, Face ID, pictures and settings."); n.Margin = new Thickness(6, 12, 0, 0); p.Children.Add(n);
         navs["general"].Checked += delegate { if (updUrl == null) CheckUpdate(); };
@@ -1137,13 +1140,15 @@ partial class SettingsUi
     void Report()
     {
         string log = "";
-        try { using (var s = new FileStream(Sys.P("log-rust.txt"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var r = new StreamReader(s)) { var l = r.ReadToEnd().Split('\n'); log = string.Join("\n", l.Skip(Math.Max(0, l.Length - 200))); } } catch (IOException) { log = "no log"; }
+        try { using (var s = new FileStream(Sys.P("log-rust.txt"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var r = new StreamReader(s)) { log = r.ReadToEnd().Replace("\r", ""); } catch (IOException) { log = "no log"; }
         string win = "" + Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuild", "?");
-        string text = "PlayIsland " + version + ", Windows " + win + ", ffmpeg: " + (Sys.Ffmpeg() != null ? "yes" : "no") + "\n\nWhat happened:\n\n\nLog:\n" + log;
+        string gpu = ""; try { using (var q = new ManagementObjectSearcher("SELECT Name, DriverVersion FROM Win32_VideoController")) { q.Options.Timeout = TimeSpan.FromSeconds(3); foreach (ManagementBaseObject g in q.Get()) gpu += (gpu == "" ? "" : ", ") + g["Name"] + " " + g["DriverVersion"]; } } catch (Exception e) { Sys.Log("the graphics cards for the report", e); }
+        string size = log.Split('\n').LastOrDefault(l => l.Contains("[island] ")) ?? "", bar = Sys.HasWac() ? "yes" : "no";
+        string text = "PlayIsland " + version + ", Windows " + win + "\nGraphics: " + gpu + "\nScreen: " + size.Trim() + "\nWacOS: " + bar + ", ffmpeg: " + (Sys.Ffmpeg() != null ? "yes" : "no") + "\n\nLog:\n" + string.Join("\n", log.Split('\n').Reverse().Take(200).Reverse());
         text = Regex.Replace(text, @"(?i)([a-z]:[\\/#]users[\\/#])[^\\/#\r\n]+", "$1me");
         if (Environment.UserName.Length > 2) text = Regex.Replace(text, @"\b" + Regex.Escape(Environment.UserName) + @"\b", "me", RegexOptions.IgnoreCase);
         try { Clipboard.SetText(text); } catch (System.Runtime.InteropServices.COMException) { Say("Something else uses the clipboard. Try again."); return; }
-        Process.Start("https://github.com/lamjs06/PlayIsland/issues/new"); Say("Copied. Paste it into the report.");
+        Process.Start("https://github.com/lamjs06/PlayIsland/issues/new?template=bug_report.yml"); Say("Copied. Paste it into the report.");
     }
 
     // ---------------- live status (checks run off the UI thread) ----------------

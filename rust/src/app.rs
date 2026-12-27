@@ -24,7 +24,8 @@ struct App { /// a code of BitChord is on the island; the song whose cover was l
     top_at: f64, tops: u32, lifted: Option<Vec<PathBuf>>, vis: HWND, inp: HWND, lockw: HWND, blanks: Vec<HWND>, isurf: Option<Surface>, see: Option<crate::behind::Behind>, /// no new try before this
     see_at: f64, shot_at: f64, /// the blur behind an open page; Some(None) = this Windows cannot
     /// where the mouse counts now, on the screen
-    hit: RECT, blur: Option<Option<crate::blur::Blur>>, lsurf: Option<Surface>, engine: Option<crate::glass::Engine>, /// the glass of this lock, and since when
+    hit: RECT, /// a newer version nobody was told about yet
+    newer: Option<String>, blur: Option<Option<crate::blur::Blur>>, lsurf: Option<Surface>, engine: Option<crate::glass::Engine>, /// the glass of this lock, and since when
     glass: Option<(crate::glass::Glass, f64)>, rect: RECT, moving: bool, last: Instant, dirty: bool,
     locked: bool, full: bool, leave: Option<f64>, down: Option<(f32, f32)>, /// how clear the bottom of an open page should be, and when to look again
     clear: f32, look_at: f64, trim: Option<f64>, wall_stamp: String, art: Option<Vec<u8>>, face: Option<(auth::Face, f64)>, opened: Option<View>,
@@ -117,7 +118,7 @@ pub fn run(o: Opts) -> Result<()> { unsafe {
     SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(front), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS); follow(GetForegroundWindow());
     let _ = windows::Win32::System::Recovery::RegisterApplicationRestart(w!("--restarted"), windows::Win32::System::Recovery::REGISTER_APPLICATION_RESTART_FLAGS(0));
     a.show_island(true); APP.with(|c| *c.borrow_mut() = Some(a)); crate::discord::tidy(&data_dir());
-    if o.bench.is_none() { sys::keys(); sys::language(); crate::lenovo::start(); crate::mouse::start(); } sys::volume(); sys::privacy(); if o.bench.is_none() { crate::agents::serve(); } if std::env::var_os("FAKELOCK_NOMEDIA").is_none() { media::start(t0); } crate::agents::start(); sys::toasts(); sys::bluetooth(); sys::downloads(); sys::quick_share(); sys::windows_shown(); sys::network(); if o.bench.is_none() { crate::needs::watch(); } online::weather(); online::calendar();
+    if o.bench.is_none() { sys::keys(); sys::language(); crate::lenovo::start(); crate::mouse::start(); } sys::volume(); sys::privacy(); if o.bench.is_none() { crate::agents::serve(); } if std::env::var_os("FAKELOCK_NOMEDIA").is_none() { media::start(t0); } crate::agents::start(); sys::toasts(); sys::bluetooth(); sys::downloads(); sys::quick_share(); sys::windows_shown(); sys::network(); if o.bench.is_none() { crate::needs::watch(); } online::weather(); online::calendar(); if o.bench.is_none() { online::updates(); }
     watch_dir(data_dir(), false, 120, || { if data_dir().join("request.txt").exists() || STYLE.swap(style_time(), Relaxed) != style_time() { send(Ev::Key(Key::Saved)); } }); STYLE.store(style_time(), Relaxed);
     log(&format!("ready after {} ms", t0.elapsed().as_millis()));
     if let Some(k) = std::env::var_os("FAKELOCK_HANG") { if k == "panic" { panic!("test: crash on purpose"); } log("test: hanging on purpose"); loop { std::thread::sleep(Duration::from_secs(60)); } }
@@ -197,7 +198,7 @@ impl Bench { fn run(&mut self, a: &mut App) {
 } }
 impl App {
     fn new(g: Gfx, rx: std::sync::mpsc::Receiver<Ev>, t0: Instant, style: serde_json::Value, geo: Geo, (vis, inp, lockw): (HWND, HWND, HWND), demo: Option<f64>) -> App {
-        App { pics: None, top_at: 0.0, tops: 0, lifted: None, pair: false, asked: String::new(), slow: vec![], keep: None, sending: None, look_on: false, hush: 0.0, held: None, spot: Default::default(), pick: 0, slow_until: 0.0, no_script: false, sent_at: None, g, rx, t0, m: Model::default(), i: Island::new(), l: Lock::new(), style, geo, vis, inp, lockw, blanks: vec![], isurf: None, see: None, see_at: 0.0, shot_at: 0.0, hit: RECT::default(), blur: None, lsurf: None, engine: None, glass: None, rect: RECT::default(), moving: false, last: t0, dirty: true, locked: false, full: false, leave: None, down: None, clear: 0.0, look_at: 0.0, trim: Some(6.0), wall_stamp: String::new(), art: None, face: None, opened: None, rec: None, muted: sys::get_volume().map(|v| v.1), power0: (false, false), real: None, low: 0, demo, grab: None, then_music: false, goal: None, ask: 0.0, frames: vec![], quiet: None, paused_at: 0.0, rest: None, wheel: 0.0, chime: 0.0, track: false, miss: false, review: false, broken: std::env::var("FAKELOCK_GLASS_BREAK").ok().and_then(|s| s.parse().ok()), relook: None, tuck: Tuck { up: Spring::at(0.0), under: false, out: 4.0, check: Some(0.0), peek: None, last: (View::Idle, String::new()) }, stat: std::env::var_os("FAKELOCK_STATS").map(|_| ([0; 3], 0.0)), nonces: HashMap::new(), back: None, half: 0, look_s: 0.0, work: 0.0, rang: 0, joined: vec![], hello: None }
+        App { pics: None, top_at: 0.0, tops: 0, lifted: None, pair: false, asked: String::new(), slow: vec![], keep: None, sending: None, look_on: false, hush: 0.0, held: None, spot: Default::default(), pick: 0, slow_until: 0.0, no_script: false, sent_at: None, g, rx, t0, m: Model::default(), i: Island::new(), l: Lock::new(), style, geo, vis, inp, lockw, blanks: vec![], isurf: None, see: None, see_at: 0.0, shot_at: 0.0, hit: RECT::default(), newer: None, blur: None, lsurf: None, engine: None, glass: None, rect: RECT::default(), moving: false, last: t0, dirty: true, locked: false, full: false, leave: None, down: None, clear: 0.0, look_at: 0.0, trim: Some(6.0), wall_stamp: String::new(), art: None, face: None, opened: None, rec: None, muted: sys::get_volume().map(|v| v.1), power0: (false, false), real: None, low: 0, demo, grab: None, then_music: false, goal: None, ask: 0.0, frames: vec![], quiet: None, paused_at: 0.0, rest: None, wheel: 0.0, chime: 0.0, track: false, miss: false, review: false, broken: std::env::var("FAKELOCK_GLASS_BREAK").ok().and_then(|s| s.parse().ok()), relook: None, tuck: Tuck { up: Spring::at(0.0), under: false, out: 4.0, check: Some(0.0), peek: None, last: (View::Idle, String::new()) }, stat: std::env::var_os("FAKELOCK_STATS").map(|_| ([0; 3], 0.0)), nonces: HashMap::new(), back: None, half: 0, look_s: 0.0, work: 0.0, rang: 0, joined: vec![], hello: None }
     }
     fn on(&self, k: &str, d: bool) -> bool { if k == "glass" && PLAIN.load(Relaxed) { return false; } self.style["enabled"].as_bool().unwrap_or(true) && self.style[k].as_bool().unwrap_or(d) }
     fn clock(&mut self) { let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }; self.m.clock = Clock { y: t.wYear as i32, mo: t.wMonth as u32, d: t.wDay as u32, h: t.wHour as u32, mi: t.wMinute as u32, s: t.wSecond as u32, wd: (t.wDayOfWeek as u32 + 6) % 7 }; self.m.unix = unix() as i64; }
@@ -251,6 +252,8 @@ impl App {
         if !self.on("glance", true) { if self.m.glance.take().is_some() { self.dirty = true; } } else { let late = self.glancing() && self.m.glance.map_or(false, |g| now >= g.2 + crate::glance::STAY); if self.m.next_glance(late, (now * 1000.0) as usize / 7) { self.dirty = true; } }
         // ffmpeg can end by itself: another screen mode, a full disk, the sign-in screen. The timer must not run on without it
         if self.rec.as_mut().map_or(false, |r| matches!(r.0.try_wait(), Ok(Some(_)))) { log("recording: ffmpeg ended by itself"); self.stop_rec(false); rec_note("Recording stopped", ""); }
+        // one quiet line about a newer version, when nothing else is on the island
+        if !self.locked && !self.full && self.newer.is_some() && self.on("notch", true) && self.opened.is_none() && self.m.note.is_none() && matches!(self.pick(), View::Idle | View::Glance | View::Music) { if let Some(v) = self.newer.take() { online::update_told(&v); self.note(Note::Text(NEWER, WHITE, crate::lang::tr("PlayIsland {} available").replace("{}", &v), crate::lang::tr("Click to see it in Settings").into()), 8.0); } }
         self.needs(now); let due = |x: Option<f64>| x.map_or(false, |t| now >= t);
         let see = self.opened == Some(View::Stats) || self.opened == Some(View::Home) && self.m.x.home.iter().any(|w| w.0 == crate::tools::W::Stats); if see != self.look_on { self.look_on = see; if see { crate::work::stats(); } else { crate::work::stats_end(); } }
         if due(self.keep) { self.save_tools(); } if due(self.sent_at) { self.sent_at = None; if self.m.sharing().is_none() { self.forget_share(); } } if due(self.m.x.wipe.end) { self.wipe_over(); }
@@ -511,6 +514,7 @@ impl App {
             Ev::RingEnd => if self.m.call.as_ref().map_or(false, |c| c.phase == Phase::Ringing) { log("call: stopped ringing"); if let Some(c) = &mut self.m.call { c.phase = Phase::Ended; c.since = now; } if self.opened == Some(View::CallCard) { self.opened = None; } self.dirty = true; },
             Ev::Ring(app, who) => if self.m.call.as_ref().map_or(true, |c| c.phase == Phase::Ended || c.phase == Phase::Ringing && !who.ends_with(" call")) { log("call: incoming"); self.m.call = Some(Call { app, who, phase: Phase::Ringing, since: now, muted: false, can_mute: false, can_end: false, can_answer: false, quiet: false }); },
             Ev::Call(i) => if let Some(c) = &mut self.m.call { if let Some(w) = i.who { c.who = w; } c.muted = i.muted; c.can_mute = true; c.can_end = true; },
+            Ev::Newer(v) => self.newer = Some(v),
             Ev::Record => if self.rec.is_none() { self.record() },
             Ev::Prog(mut p) => { p.at = now; p.from = self.m.progs.iter().find(|x| x.id == p.id).and_then(|x| x.shown(now)).unwrap_or(0.0); let ex = self.m.progs.iter().position(|x| x.id == p.id); match ex { Some(i) => self.m.progs[i] = p, None => self.m.progs.push(p) } }
             Ev::Received(v) => { self.forget_share(); if let Some(f) = v.first() { self.m.x.file = Some(f.clone()); crate::work::file(f.clone()); } self.m.x.got = v; }
@@ -779,7 +783,7 @@ impl App {
         let note = if self.pick() == View::Note { self.m.note.take().map(|n| n.n) } else { None };
         if self.pair && matches!(note, Some(Note::Text(0xE8D6, ..))) { self.pair = false; crate::connect::answer(true); log("BitChord: the number was accepted"); return; }
         if let Some(Note::Toast(..)) = &note { return self.act(Act::OpenMsg, 0.0); }
-        if matches!(&note, Some(Note::Text(_, _, a, _)) if a == crate::lang::tr(NO_FFMPEG)) { return get_ffmpeg(); }
+        if matches!(&note, Some(Note::Text(_, _, a, _)) if a == crate::lang::tr(NO_FFMPEG)) { return get_ffmpeg(); } if matches!(&note, Some(Note::Text(NEWER, ..))) { return self.open_settings("updates"); }
         let v = match (&note, self.pick()) { (Some(Note::Light(_)), _) => match crate::lenovo::light() { Some(l) => { self.m.light = Some(l); View::Keys } None => return }, (Some(Note::Text(_, _, a, _)), _) if a.starts_with("Claude") || a.starts_with("Copilot") => View::Agents, (Some(Note::Hear(..) | Note::Buds(_, _, true)), _) if self.m.buds_mode.is_some() => View::Buds, (None, View::Lock) => return, (None, View::Call | View::CallCard) => View::CallCard, (None, View::Agent) => View::Agents, (None, View::Timer | View::TimerX) => { if self.m.timer_done.is_some() { return self.act(Act::TimerStop, 0.0); } View::TimerX } (None, View::Prog) => View::ProgX, (_, View::Duo) => View::DuoX, (None, View::Glance) if matches!(self.m.glance, Some((crate::glance::Glance::Date | crate::glance::Glance::Next, ..))) => View::Calendar, (None, View::Rec) => return self.record(), _ => self.home() }; self.open(v);
     }
     /// Settings, at a page or where it was. When it is gone the island says so, instead of a click that does nothing
@@ -928,6 +932,8 @@ fn works(ff: &std::path::Path, e: &str) -> bool {
 fn rec_note(a: &str, b: &str) { send(Ev::Note(Note::Text(0xE783, RED, crate::lang::tr(a).into(), crate::lang::tr(b).into()), 5.0)) }
 /// tries them once, at the first recording, and starts it with the first that works
 fn find_encoder() { small_thread("encoder", || { let Some(ff) = ffmpeg() else { return rec_note(NO_FFMPEG, "Click to install") }; match ENCODERS.iter().find(|e| works(&ff, e)) { Some(e) => { log(&format!("recording: with {}", e.split(' ').next().unwrap_or(""))); *ENC.hold() = Some(e); send(Ev::Record) } None => rec_note("Recording failed", "") } }); }
+/// the sign of the note about a newer version
+const NEWER: u32 = 0xE895;
 const NO_FFMPEG: &str = "Recording needs ffmpeg";
 /// a click on that note. winget shows no window; when it cannot, Settings opens, which has the same step
 fn get_ffmpeg() {

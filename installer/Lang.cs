@@ -272,6 +272,8 @@ static class Lang
         { "Get the newest PlayIsland from GitHub.", "从 GitHub 获取最新的 PlayIsland。" },
         { "Checking for updates...", "正在检查更新…" },
         { "Check again", "再次检查" },
+        { "Check for updates automatically", "自动检查更新" },
+        { "Once a day, at GitHub. Nothing is downloaded before you press Update now.", "每天在 GitHub 上检查一次。在你按“立即更新”之前不会下载任何内容。" },
         { "Updating keeps your password, Face ID, pictures and settings.", "更新会保留你的密码、面容 ID、图片和设置。" },
         { "Running from the source folder: update it with git pull, then run installer\\build.ps1.", "正在从源代码文件夹运行：请先 git pull，再运行 installer\\build.ps1。" },
         { "Could not check", "检查失败" },
