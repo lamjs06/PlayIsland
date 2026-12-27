@@ -42,7 +42,7 @@ static TURN: AtomicU32 = AtomicU32::new(0);
 pub static GUARD: AtomicBool = AtomicBool::new(false);
 /// starts making the engine for this graphics card; `Ev::Glass` says it is ready
 pub fn load(g: &Gfx) {
-    let Some(luid) = card(g) else { return }; let me = TURN.fetch_add(1, Relaxed) + 1;
+    let Some(luid) = card(g) else { return log("glass: no graphics card for it; the cards stay black") }; let me = TURN.fetch_add(1, Relaxed) + 1;
     let _ = std::thread::Builder::new().name("glass".into()).spawn(move || {
         unsafe { use windows::Win32::System::Threading::*; let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); }
         match engine(luid) { Ok(e) => if TURN.load(Relaxed) == me { *NEW.hold() = Some(e); send(Ev::Glass); }, Err(e) => log(&format!("glass: {e}; the cards stay black")) }

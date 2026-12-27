@@ -110,7 +110,7 @@ impl IMMNotificationClient_Impl for DevCb_Impl {
 unsafe fn endpoint(e: &IMMDeviceEnumerator, f: EDataFlow) -> Result<IAudioEndpointVolume> { e.GetDefaultAudioEndpoint(f, eConsole)?.Activate(CLSCTX_ALL, None) }
 pub fn volume() {
     small_thread("volume", || unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED); let Ok(e) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) else { return };
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED); let Ok(e) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) else { return log("volume: Windows has no sound service, so the volume is not shown") };
         let (t, r) = std::sync::mpsc::channel(); let dev: IMMNotificationClient = DevCb(std::sync::Mutex::new(t)).into(); let _ = e.RegisterEndpointNotificationCallback(&dev);
         loop {
             let mut keep = vec![]; for (f, mic) in [(eRender, false), (eCapture, true)] { if let Ok(v) = endpoint(&e, f) { let cb: IAudioEndpointVolumeCallback = VolCb(mic).into(); if v.RegisterControlChangeNotify(&cb).is_ok() { keep.push((v, cb)); } } }
@@ -188,7 +188,7 @@ impl windows::Win32::Media::MediaFoundation::IMFSensorActivitiesReportCallback_I
 pub fn call_app(users: &[String]) -> Option<String> { users.iter().find_map(|u| { let l = u.to_lowercase(); if l.contains("whatsapp") { Some("WhatsApp".into()) } else if l.contains("discord") { Some("Discord".into()) } else { None } }) }
 pub fn privacy() {
     small_thread("privacy", || unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED); let _ = windows::Win32::Media::MediaFoundation::MFStartup(windows::Win32::Media::MediaFoundation::MF_VERSION, windows::Win32::Media::MediaFoundation::MFSTARTUP_LITE); let Ok(wake) = CreateEventW(None, false, false, None) else { return };
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED); let _ = windows::Win32::Media::MediaFoundation::MFStartup(windows::Win32::Media::MediaFoundation::MF_VERSION, windows::Win32::Media::MediaFoundation::MFSTARTUP_LITE); let Ok(wake) = CreateEventW(None, false, false, None) else { return log("privacy: no event, so the dots are off") };
         let mut k = HKEY::default(); let reg = RegOpenKeyExW(HKEY_CURRENT_USER, w!("Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore"), 0, KEY_NOTIFY | KEY_READ, &mut k).is_ok();
         let e: Option<IMMDeviceEnumerator> = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok(); let cams = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
         let cb: windows::Win32::Media::MediaFoundation::IMFSensorActivitiesReportCallback = CamCb(cams.clone(), wake.0 as isize).into();
@@ -256,7 +256,7 @@ pub fn app_icon(id: &HSTRING) -> isize { unsafe {
 pub fn toasts() {
     small_thread("toasts", || {
         use windows::UI::Notifications::{Management::*, *}; unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
-        let Ok(l) = UserNotificationListener::Current() else { return }; if l.GetAccessStatus().map_or(true, |s| s != UserNotificationListenerAccessStatus::Allowed) { log("notifications: Windows has not allowed access"); }
+        let Ok(l) = UserNotificationListener::Current() else { return log("notifications: this Windows does not hand them out") }; if l.GetAccessStatus().map_or(true, |s| s != UserNotificationListenerAccessStatus::Allowed) { log("notifications: Windows has not allowed access"); }
         let mut seen: Option<Vec<u32>> = None;
         let mut look = move || -> Result<()> {
             let v: Vec<UserNotification> = soon(l.GetNotificationsAsync(NotificationKinds::Toast))?.into_iter().collect(); let ids: Vec<u32> = v.iter().filter_map(|n| n.Id().ok()).collect();

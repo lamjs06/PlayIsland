@@ -917,7 +917,7 @@ fn grab(e: &str, sound: Option<&(String, u128)>, f: &std::path::Path) -> std::io
 const ENCODERS: [&str; 4] = ["h264_nvenc -preset p4 -cq 21 -pix_fmt yuv420p -rc-lookahead 0 -bf 0 -surfaces 4 -delay 0", "h264_amf -quality speed -rc cqp -qp_i 21 -qp_p 21 -pix_fmt yuv420p", "h264_qsv -preset veryfast -global_quality 21 -pix_fmt nv12", "libx264 -preset ultrafast -crf 21 -pix_fmt yuv420p"];
 static ENC: std::sync::Mutex<Option<&'static str>> = std::sync::Mutex::new(None);
 /// ffmpeg.exe by the PATH of now: this program keeps the one from its start, so it would miss an ffmpeg installed since
-fn ffmpeg() -> Option<PathBuf> {
+pub fn ffmpeg() -> Option<PathBuf> {
     use windows::Win32::System::Registry::*;
     let read = |k: HKEY, sub: &str| unsafe { let (k2, n) = (HSTRING::from(sub), HSTRING::from("Path")); let mut z = 0u32; if RegGetValueW(k, &k2, &n, RRF_RT_REG_SZ, None, None, Some(&mut z)).is_err() { return String::new(); }
         let mut b = vec![0u16; z as usize / 2 + 1]; let mut z = (b.len() * 2) as u32; if RegGetValueW(k, &k2, &n, RRF_RT_REG_SZ, None, Some(b.as_mut_ptr() as _), Some(&mut z)).is_err() { return String::new(); } String::from_utf16_lossy(&b).trim_end_matches('\0').to_string() };

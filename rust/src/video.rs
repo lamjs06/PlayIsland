@@ -68,7 +68,7 @@ pub fn playable(p: &Path) -> bool { p.extension().and_then(|e| e.to_str()).map_o
 pub fn still(video: &Path) -> Option<std::path::PathBuf> {
     let (f, note) = (data_dir().join("wallpaper-frame.jpg"), data_dir().join("wallpaper-frame.txt")); let m = std::fs::metadata(video).ok()?; let stamp = format!("{}|{:?}|{}", video.display(), m.modified().ok()?, m.len());
     if f.exists() && std::fs::read_to_string(&note).map_or(false, |s| s == stamp) { return Some(f); } let _ = std::fs::remove_file(&note); let _ = std::fs::remove_file(&f);
-    let mut c = hidden(std::process::Command::new("ffmpeg").args(["-loglevel", "error", "-y", "-i"]).arg(video).args(["-frames:v", "1", "-q:v", "3"]).arg(&f)).stdin(std::process::Stdio::null()).spawn().map_err(|e| log(&format!("no first frame of the video: {e}"))).ok()?;
+    let Some(ff) = crate::app::ffmpeg() else { log("video wallpaper: no ffmpeg, so the desktop picture is used where the video cannot play"); return None }; let mut c = hidden(std::process::Command::new(ff).args(["-loglevel", "error", "-y", "-i"]).arg(video).args(["-frames:v", "1", "-q:v", "3"]).arg(&f)).stdin(std::process::Stdio::null()).spawn().map_err(|e| log(&format!("no first frame of the video: {e}"))).ok()?;
     for _ in 0..60 { if let Ok(Some(s)) = c.try_wait() { if s.success() { let _ = std::fs::write(&note, &stamp); } break; } std::thread::sleep(std::time::Duration::from_millis(50)); } let _ = c.kill(); f.exists().then_some(f)
 }
 #[cfg(test)]
