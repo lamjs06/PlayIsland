@@ -1,3 +1,13 @@
+# Next big version
+
+## Fixed
+- You can drag files and folders to the island again after an install or update that ran as administrator.
+- The red dot no longer stays when an app crashed while it recorded the screen. The same goes for the camera, microphone and location dots.
+- Screen recording finds ffmpeg right after it is installed, without a restart. If it is missing, click the message and PlayIsland installs it.
+
+## New
+- Settings, General, Report a problem: copies the log without your name and opens the bug page. Nothing is sent by itself.
+
 # What is new in PlayIsland 2.1
 
 Inspired by Dynamic Island; not affiliated with Apple.

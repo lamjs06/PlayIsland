@@ -1110,10 +1110,24 @@ partial class SettingsUi
         c = Card(p, "About");
         AddRow(c, "PlayIsland folder", Sys.Root, Btn("Open", () => Process.Start("explorer.exe", Sys.Root)));
         AddRow(c, "Log", "What PlayIsland did, for troubleshooting.", Btn("Open log", () => { string log = new[] { "log-rust.txt", "log.txt" }.Select(f => Sys.P(f)).FirstOrDefault(File.Exists); if (log != null) Process.Start("notepad.exe", "\"" + log + "\""); else Say("No log yet"); }));
+        AddRow(c, "Report a problem", "Copies the log without your name and opens the bug page. Read it before you send it.", Btn("Report", Report));
         AddRow(c, "Source code and updates", repo, Btn("GitHub", () => Process.Start(repo)));
         AddRow(c, "Built on WacOS", "The macOS-style desktop for Windows by renzyxreal.", Btn("WacOS", () => Process.Start("https://github.com/renzyxreal/WacOS")));
         c = Card(p, "Remove");
         AddRow(c, "Uninstall PlayIsland", "Stops it and removes it from this PC.", Btn("Uninstall", () => { if (Sys.Uninstall()) win.Close(); }, "Danger"));
+    }
+
+    // nothing is sent by itself: the person reads the text and pastes it
+    void Report()
+    {
+        string log = "";
+        try { using (var s = new FileStream(Sys.P("log-rust.txt"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var r = new StreamReader(s)) { var l = r.ReadToEnd().Split('\n'); log = string.Join("\n", l.Skip(Math.Max(0, l.Length - 200))); } } catch (IOException) { log = "no log"; }
+        string win = "" + Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuild", "?");
+        string text = "PlayIsland " + version + ", Windows " + win + ", ffmpeg: " + (Sys.Ffmpeg() != null ? "yes" : "no") + "\n\nWhat happened:\n\n\nLog:\n" + log;
+        text = Regex.Replace(text, @"(?i)([a-z]:[\\/#]users[\\/#])[^\\/#\r\n]+", "$1me");
+        if (Environment.UserName.Length > 2) text = Regex.Replace(text, @"\b" + Regex.Escape(Environment.UserName) + @"\b", "me", RegexOptions.IgnoreCase);
+        try { Clipboard.SetText(text); } catch (System.Runtime.InteropServices.COMException) { Say("Something else uses the clipboard. Try again."); return; }
+        Process.Start("https://github.com/lamjs06/PlayIsland/issues/new"); Say("Copied. Paste it into the report.");
     }
 
     // ---------------- live status (checks run off the UI thread) ----------------
