@@ -1,6 +1,6 @@
 👉 Download PlayIsland.exe below — that is the only file you need.
 
-**A fix-it release for everybody whose PC is not like mine:** other screens, other graphics cards, no WacOS, no ffmpeg.
+**Lyrics in the island, and fixes for everybody whose PC is not like mine:** other screens, other graphics cards, no WacOS, no ffmpeg.
 
 ## Fixed
 
@@ -19,6 +19,8 @@
 **More:** damaged settings no longer stop PlayIsland, one part that fails no longer takes the others along, and files can be dragged to the island again after an install as administrator.
 
 ## New
+
+**Always show lyrics.** The line that is sung now stands in the island while music plays, and a long line rolls along with the singer. It is off until you turn it on in Settings, Activities, Music and messages.
 
 **Report a problem** in Settings, General. It copies the log without your name and opens the bug page. Nothing is sent by itself.
 
@@ -46,6 +48,7 @@ You need Windows 11, 64-bit. Face unlock, screen recording and video wallpapers 
 
 **这次更新专为和我的电脑不一样的电脑而做：** 不同的屏幕、不同的显卡、没有 WacOS、没有 ffmpeg。
 
+- **始终显示歌词（新）：** 播放音乐时，岛上显示当前歌词，较长的歌词会跟着歌声滚动。默认关闭，可在“设置 > 活动 > 音乐和消息”中打开。
 - **岛的大小：** 在每种屏幕上都合适，更改缩放或分辨率后也会跟着调整。
 - **点按有反应：** 响应鼠标的区域与你看到的岛完全一致。
 - **红点会消失：** 以前应用在录屏时崩溃，红点会一直留着。摄像头关闭后，绿点现在也会马上消失。

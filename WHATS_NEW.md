@@ -1,8 +1,3 @@
-# Next big version
-
-## New
-- **Always show lyrics.** The line that is sung now stands in the pill while music plays. A long line rolls along with the singer. When nobody sings, you see the usual music pill. It is off until you turn it on in Settings, Activities, Music and messages.
-
 # What is new in PlayIsland 2.1.1
 
 This update is for everybody whose PC is not like mine: other screens, other graphics cards, no WacOS, no ffmpeg.
@@ -16,11 +11,13 @@ This update is for everybody whose PC is not like mine: other screens, other gra
 - **Screen recording.** PlayIsland finds ffmpeg right after it is installed. If it is missing, click the message and PlayIsland installs it. When a recording cannot start or stops by itself, the island says so.
 - **Fewer false virus warnings.** PlayIsland starts no hidden scripts any more: the old PowerShell version that still came along is gone, and what it did is now part of the program. Every file also says what it is and who made it.
 - You can drag files and folders to the island again after an install or update that ran as administrator.
+- An open Settings window no longer stops an update halfway.
 - Damaged settings no longer stop PlayIsland. It keeps the old file, starts with the defaults and goes on.
 - One part that fails, such as Bluetooth or the weather, no longer takes the others along, and it does not repeat its error all the time.
 - After a crash PlayIsland waits a little longer before each new start, and stops trying after five.
 
 ## New
+- **Always show lyrics.** The line that is sung now stands in the pill while music plays. A long line rolls along with the singer. When nobody sings, you see the usual music pill. It is off until you turn it on in Settings, Activities, Music and messages.
 - **Report a problem** in Settings, General: copies the log without your name and opens the bug page. Nothing is sent by itself.
 - **A quiet message when a new version is out.** PlayIsland asks GitHub once a day. It never downloads anything by itself. You can turn it off in Settings, General.
 
@@ -42,11 +39,13 @@ This update is for everybody whose PC is not like mine: other screens, other gra
 - **录屏。** 安装 ffmpeg 后，PlayIsland 马上就能找到它。如果没有安装，点按提示即可安装。录屏无法开始或自行停止时，岛会告诉你。
 - **更少的病毒误报。** PlayIsland 不再启动任何隐藏脚本：一直随附的旧 PowerShell 版本已移除，其功能已直接写入程序。每个文件也都注明了名称和作者。
 - 以管理员身份安装或更新后，又可以把文件和文件夹拖到岛上了。
+- 更新时即使设置窗口还开着，也不会中途停止。
 - 设置文件损坏时，PlayIsland 不再无法启动。它会保留旧文件，并使用默认设置继续运行。
 - 某个部分出错时（例如蓝牙或天气），不会再影响其他部分，也不会不停地重复报错。
 - 崩溃后，PlayIsland 每次重新启动前会多等一会儿，五次之后不再尝试。
 
 ## 新功能
+- **始终显示歌词。** 播放音乐时，当前歌词会显示在小胶囊里，较长的歌词会跟着歌声滚动。没有人唱时显示普通的音乐样式。默认关闭，可在“设置 > 活动 > 音乐和消息”中打开。
 - **报告问题**（设置 > 通用）：拷贝去掉你名字的日志，并打开问题页面。不会自动发送任何内容。
 - **有新版本时的安静提示。** PlayIsland 每天向 GitHub 查询一次，绝不会自动下载。可以在“设置 > 通用”中关闭。
 
