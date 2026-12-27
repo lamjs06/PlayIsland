@@ -74,6 +74,8 @@ const POUR: Kind = Kind { response: 0.62, damping: 0.74 }; const BACK: Kind = Ki
 /// a slider of the artwork page. Tabs: the page that was open when you took it, and whether you moved it
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Grab { Tabs(u8, bool), Seek, Volume }
+/// how wide the screen would be at 16:9. The cards and the password box go by it, so they keep their shape on a wide or an upright screen
+fn wide(w: f32, h: f32) -> f32 { (h * 16.0 / 9.0).min(w * 5.0) }
 impl Lock {
     /// the clock as liquid glass, made again when the minute, the font or the wallpaper changes. None: not possible, draw it plain
     fn digits(&self, p: &Pen, t: &str, q: R, px: f32, screen: R) -> Option<std::cell::Ref<'_, crate::digits::Digits>> { self.glass(&self.cut, p, t, q, px, screen, crate::digits::Look { fam: self.font.0, weight: self.font.1, shape: self.shape, tint: self.color }) }
@@ -123,9 +125,9 @@ impl Lock {
         let x = (self.raw.map_or(self.fold.to, |r| r.0) + notches).clamp(-3.0, hi + 3.0); self.raw = (x < 0.0 || x > hi).then_some((x, now)); self.fold.go(stretch(x, hi, 0.6), WHEEL);
     }
     pub fn read(&self, id: u32, now: f64) -> bool { self.seen.0 == id && self.seen.1 && now - self.seen.2 > 0.8 }
-    fn tall(&self, i: usize, w: f32, h: f32) -> f32 { let row = 0.058 * h; match i { 0 => 4.95 * 0.164 * w / 9.4, 3 => row * (1.0 + self.ask.x as f32), _ => row } }
+    fn tall(&self, i: usize, w: f32, h: f32) -> f32 { let row = 0.058 * h; match i { 0 => 4.95 * 0.164 * wide(w, h) / 9.4, 3 => row * (1.0 + self.ask.x as f32), _ => row } }
     fn stand(&mut self, w: f32, h: f32) {
-        let was = self.place; let c: Vec<_> = self.order.iter().map(|&i| (self.tall(i, w, h), self.card[i].x as f32)).collect(); let p = places(&c, self.fold.x as f32, 0.016 * h, 0.81 * h, 0.164 * w / 360.0);
+        let was = self.place; let c: Vec<_> = self.order.iter().map(|&i| (self.tall(i, w, h), self.card[i].x as f32)).collect(); let p = places(&c, self.fold.x as f32, 0.016 * h, 0.81 * h, 0.164 * wide(w, h) / 360.0);
         for (n, &i) in self.order.iter().enumerate() { self.place[i] = p[n]; if self.moved && was[i].a > 0.0 { let d = (was[i].y - p[n].y) as f64; self.slide[i] = Spring::at(d); self.slide[i].go(0.0, WHEEL); } self.place[i].y += self.slide[i].x as f32; } self.moved = false;
     }
     /// the picture behind the cards, for their glass
@@ -219,13 +221,13 @@ impl Lock {
         if let Some((n, ac)) = m.battery { it.push((if ac { 0xE83E } else { 0xE83F }, format!("{n}%"), if ac { "Plugged in" } else { "" })); }
         if let Some(n) = m.mouse { it.push((0xE962, format!("{n}%"), tr("Mouse"))); }
         if let Some(x) = &m.weather { if let Some(a) = x.aqi { it.push((0xE81E, format!("AQI {a}"), match a { 0..=50 => tr("Good"), 51..=100 => tr("Moderate"), 101..=150 => tr("Sensitive"), 151..=200 => tr("Unhealthy"), _ => tr("Very bad") })); } it.push((match x.code { 0 | 1 => 0xE706, 51.. => 0xEB42, _ => 0xE753 }, format!("{:.0}°C", x.temp), tr(&x.text))); it.push((0xED39, x.sunset.clone(), "")); }
-        let wd = |i: &(u32, String, &str)| px * 1.7 + p.g.text_w(&i.1, Fam::Text, px, 700) + if i.2.is_empty() { 0.0 } else { px * 0.45 + p.g.text_w(i.2, Fam::Text, px * 0.82, 500) }; let gap = px * 1.5; let all: f32 = it.iter().map(|i| wd(i)).sum::<f32>() + gap * it.len().saturating_sub(1) as f32; let (mut x, y) = ((w - all) / 2.0, 0.277 * h);
+        let wd = |i: &(u32, String, &str)| px * 1.7 + p.g.text_w(&i.1, Fam::Text, px, 700) + if i.2.is_empty() { 0.0 } else { px * 0.45 + p.g.text_w(i.2, Fam::Text, px * 0.82, 500) }; let gap = px * 1.5; while it.len() > 1 && it.iter().map(|i| wd(i) + gap).sum::<f32>() - gap > 0.96 * w { it.pop(); } let all: f32 = it.iter().map(|i| wd(i)).sum::<f32>() + gap * it.len().saturating_sub(1) as f32; let (mut x, y) = ((w - all) / 2.0, 0.277 * h);
         for i in &it { p.icon(i.0, x + px * 0.6, y, px * 1.05, WHITE); let a = p.g.text_w(&i.1, Fam::Text, px, 700); t(&i.1, x + px * 1.7, y, a + 2.0, px, 700, Al::L, WHITE); if !i.2.is_empty() { t(i.2, x + px * 2.15 + a, y, w, px * 0.82, 500, Al::L, WHITE.a(0.85)); } x += wd(i) + gap; }
         }); }; if up > 0.0 { p.layer(full, 0.0, 1.0 - up / (0.16 * h), || p.moved(0.0, -up, head)) } else { head() }
         // Space looks for your face, and only its sign stays: the cards go with the rest
         p.layer(full, 0.0, show(1), || {
         // cards: a new one comes out from under the player and pushes it up
-        let u = 0.164 * w / 9.4; let cw = 0.164 * w; let x = (w - cw) / 2.0; let row = 0.058 * h;
+        let u = 0.164 * wide(w, h) / 9.4; let cw = 0.164 * wide(w, h); let x = (w - cw) / 2.0; let row = 0.058 * h;
         let clock = clocks(m); *p.frost.borrow_mut() = self.blur.clone().map(|b| (b, s));
         // real glass: all cards are one picture, so what flows between two of them shows too
         if let Some(g) = p.glass { let on = self.order.iter().map(|&i| (self.place[i], self.tall(i, w, h))).filter(|c| c.0.a > 0.003); let (top, end) = on.fold((h, 0.0f32), |v, c| (v.0.min(c.0.y), v.1.max(c.0.y + c.1))); let b = 0.008 * h; if end > top { p.melted(g, r(x - b, top - b, cw + 2.0 * b, end - top + 2.0 * b)); } }
@@ -265,9 +267,9 @@ impl Lock {
         // you
         let (cx, cy, rr) = (w / 2.0, 0.873 * h, 0.0265 * h); let sh = (self.shake.x * std::f64::consts::TAU * 3.0).sin() as f32 * self.shake.x as f32 * 0.012 * h;
         p.layer(full, 0.0, show(2), || { p.dot(cx, cy, rr, WHITE.a(0.25)); if let Some(a) = &self.avatar { p.image(a, r(cx - rr, cy - rr, rr * 2.0, rr * 2.0), rr, 1.0) } else { p.icon(0xE77B, cx, cy, rr, WHITE) } });
-        p.layer(full, 0.0, show(3), || shadow(&self.name, 0.92 * h, 0.0165 * h, 600)); hits.push((r(cx - 0.09 * w, 0.84 * h, 0.18 * w, 0.14 * h), LAct::Entry)); let y = 0.952 * h; let px = 0.0135 * h;
+        p.layer(full, 0.0, show(3), || shadow(&self.name, 0.92 * h, 0.0165 * h, 600)); hits.push((r(cx - 0.09 * wide(w, h), 0.84 * h, 0.18 * wide(w, h), 0.14 * h), LAct::Entry)); let y = 0.952 * h; let px = 0.0135 * h;
         // the line below takes a light colour from the wallpaper there, like the date
-        let (bw, bh) = ((0.124 * w).round(), (0.033 * h).round()); let field = { let q = r((cx - bw / 2.0).round() - PAD, (y - 0.0165 * h).round() - PAD, bw + 2.0 * PAD, bh + 2.0 * PAD); self.glass(&self.field, p, "", q, bh * 8.0, s, Look { fam: Fam::Text, weight: 500, shape: Shape::Pane, tint: None }) };
+        let (bw, bh) = ((0.124 * wide(w, h)).round(), (0.033 * h).round()); let field = { let q = r((cx - bw / 2.0).round() - PAD, (y - 0.0165 * h).round() - PAD, bw + 2.0 * PAD, bh + 2.0 * PAD); self.glass(&self.field, p, "", q, bh * 8.0, s, Look { fam: Fam::Text, weight: 500, shape: Shape::Pane, tint: None }) };
         let hint = |s: &str| { let g = field.as_ref(); let b = g.map_or(0.0, |g| g.bright); if b > 0.0 { for (dx, dy) in [(0.0, 1.5), (-1.0, 0.5), (1.0, 0.5)] { t(s, dx, y - 0.006 * h + dy, w, px, 600, Al::M, BLACK.a(0.3 * b)); } } tinted(s, y - 0.006 * h, px, 600, g.map_or(WHITE, |g| if b > 0.3 { WHITE } else { g.date })) };
         p.layer(full, 0.0, show(4), || match self.say {
             Say::Entry | Say::Checking | Say::Wrong => {
