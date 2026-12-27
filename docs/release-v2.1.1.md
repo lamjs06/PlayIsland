@@ -8,7 +8,9 @@
 
 **Clicks land.** The part that takes the mouse now lies exactly where you see the island.
 
-**The red dot goes away.** It stayed when an app had crashed while it recorded the screen.
+**The red dot goes away.** It stayed when an app had crashed while it recorded the screen. The green camera dot also goes at once now, for example after Face ID.
+
+**Earbuds show the right battery when they connect.** The message could say 100 % every time.
 
 **Screen recording.** PlayIsland finds ffmpeg right after it is installed. If it is missing, one click on the message installs it. When a recording fails, the island says so.
 
@@ -46,7 +48,8 @@ You need Windows 11, 64-bit. Face unlock, screen recording and video wallpapers 
 
 - **岛的大小：** 在每种屏幕上都合适，更改缩放或分辨率后也会跟着调整。
 - **点按有反应：** 响应鼠标的区域与你看到的岛完全一致。
-- **红点会消失：** 以前应用在录屏时崩溃，红点会一直留着。
+- **红点会消失：** 以前应用在录屏时崩溃，红点会一直留着。摄像头关闭后，绿点现在也会马上消失。
+- **耳机电量：** 连接时的提示现在显示正确的电量，以前可能总是显示 100 %。
 - **录屏：** 安装 ffmpeg 后马上就能找到。没有安装时，点按提示即可安装。录屏失败时，岛会告诉你。
 - **更稳定：** 设置文件损坏时会使用默认设置继续运行，某个部分出错不再影响其他部分。
 - **更少的病毒误报：** 不再启动任何隐藏脚本，旧的 PowerShell 版本已移除。
