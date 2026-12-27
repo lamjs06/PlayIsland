@@ -95,9 +95,18 @@ impl Note {
         Note::Refresh(_, hz) => { let t = rate_t(*hz); Some(Glow { c: Some(rate_c(*hz)), ms: 1300.0 - 650.0 * t, blur: 6.0 + 10.0 * t as f32, passes: if t >= 0.75 { 2.0 } else { 1.0 } }) }
         Note::Light(3) => None, Note::Light(n) => Some(Glow { c: LIGHTS.get(*n as usize - 1).and_then(|l| l.1), ms: 1100.0, blur: 8.0, passes: 1.0 }), _ => None } }
 }
-/// The lyrics for the pill, for "Always show lyrics": every line already short enough, and one width for the whole song, so the pill does not move with each line. `wait`: a new song came and its lyrics are looked up
+/// A line for the pill: shown `from` .. `until`, sung from `t`. `at`: which place of the text is sung when. Widths are in heights of the pill
 #[derive(Clone, Default, Debug)]
-pub struct Sung { pub w: f32, pub title: String, pub lines: Vec<String>, pub wait: bool }
+pub struct SungLine { pub from: f64, pub t: f64, pub until: f64, pub text: String, pub w: f32, pub at: Vec<(f64, f32)> }
+impl SungLine {
+    /// how far into the text the singer is
+    pub fn sung_to(&self, pos: f64) -> f32 { let i = self.at.partition_point(|a| a.0 <= pos); match (i.checked_sub(1).map(|i| self.at[i]), self.at.get(i)) { (None, _) => 0.0, (Some(a), None) => a.1, (Some(a), Some(b)) => a.1 + (b.1 - a.1) * ((pos - a.0) / (b.0 - a.0).max(0.001)).clamp(0.0, 1.0) as f32 } }
+    /// how far a line that does not fit has rolled: the sung place stays a little left of the middle, so you can read ahead
+    pub fn roll(&self, pos: f64, room: f32) -> f32 { (self.sung_to(pos) - 0.42 * room).clamp(0.0, (self.w - room).max(0.0)) }
+}
+/// The lyrics for the pill, for "Always show lyrics". `w`: one width for the whole song, so the pill does not move with each line
+#[derive(Clone, Default, Debug)]
+pub struct Sung { pub w: f32, pub lines: Vec<SungLine> }
 /// a message on the island: when it came, when it was last updated, and what it said before that
 #[derive(Clone, PartialEq, Debug)]
 pub struct Shown { pub n: Note, pub at: f64, pub again: f64, pub until: f64, pub old: Option<Note>, /// where the level bar was at the last update
@@ -182,13 +191,11 @@ impl Model {
     /// the call, or the one that just ended while it still fades out
     pub fn the_call(&self) -> Option<&Call> { self.call.as_ref().or(self.was_call.as_ref()) }
     pub fn agent(&self) -> Option<&Agent> { self.agents.iter().filter(|a| a.work != Work::Done).max_by_key(|a| (a.work != Work::Working) as u8).or(self.agents.first()) }
-    /// the pill shows the line that is sung now: only while music plays, only when it is turned on, and only for a song with synced lyrics
-    pub fn sings(&self) -> bool { self.x.sing && self.media.as_ref().map_or(false, |k| k.playing) && (self.sung.wait || !self.sung.lines.is_empty()) }
-    /// the line now, the one before it, and for how many seconds it has been there. Where nobody sings it is the title of the song (true)
-    pub fn sung_now(&self) -> ((&str, bool), (&str, bool), f64) {
-        let pos = self.media.as_ref().map_or(0.0, |k| k.pos_at(self.now)); let i = self.line_at(pos).filter(|i| *i < self.sung.lines.len()); let text = |i: Option<usize>| match i.map(|i| self.sung.lines[i].as_str()) { Some(s) if !s.is_empty() => (s, false), _ => (self.sung.title.as_str(), true) };
-        (text(i), text(i.and_then(|i| i.checked_sub(1))), i.map_or(9.0, |i| pos - self.lines[i].t))
-    }
+    /// "Always show lyrics" is on and music plays
+    pub fn singing(&self) -> bool { self.x.sing && self.media.as_ref().map_or(false, |k| k.playing) }
+    /// The line that is sung now and the second of the song. None: nobody sings, there are no synced lyrics or it is turned off, and the pill is the usual one
+    pub fn sung_now(&self) -> Option<(usize, f64)> { let pos = self.media.as_ref().filter(|_| self.singing())?.pos_at(self.now); let i = self.sung.lines.partition_point(|l| l.from <= pos + 0.02).checked_sub(1)?; (pos < self.sung.lines[i].until).then_some((i, pos)) }
+    pub fn sings(&self) -> bool { self.sung_now().is_some() }
     pub fn line_at(&self, pos: f64) -> Option<usize> { let i = self.lines.partition_point(|l| l.t <= pos + 0.02); i.checked_sub(1) }
     pub fn scan(&mut self, s: Scan) { if self.scan.0 != s { self.scan = (s, self.now, self.scan.0, self.scan.1); } }
     /// which activities run now. A new one goes to the front; one that drops out for under 10 s (the next song) keeps its place
@@ -200,7 +207,7 @@ impl Model {
     /// the newest first, or the one you chose. A file that is on its way with Quick Share stands before all of them, the lesson of Duolingo behind them
     pub fn order(&self) -> Vec<Live> {
         let mut v: Vec<Live> = self.live.iter().filter(|l| l.1.is_none()).map(|l| l.0).collect(); let to = |v: &mut Vec<Live>, k: Live, end: bool| if let Some(i) = v.iter().position(|x| *x == k) { let k = v.remove(i); v.insert(if end { v.len() } else { 0 }, k); };
-        to(&mut v, Live::Duo, true); if self.sings() && self.timer_done.is_none() { to(&mut v, Live::Media, false); } if let Some(p) = self.pinned { to(&mut v, p, false); } if self.sharing().is_some() { to(&mut v, Live::Prog, false); } v
+        to(&mut v, Live::Duo, true); if self.singing() && self.timer_done.is_none() { to(&mut v, Live::Media, false); } if let Some(p) = self.pinned { to(&mut v, p, false); } if self.sharing().is_some() { to(&mut v, Live::Prog, false); } v
     }
     pub fn sharing(&self) -> Option<&Prog> { self.progs.iter().find(|p| p.id == "qs") }
     /// seconds left today for the lesson of Duolingo, from the time you set until you say it is done
@@ -247,13 +254,11 @@ mod tests {
         assert_eq!(l(&m, 3, false), ["run"]); assert_eq!(l(&m, 5, true), ["run", "exam", "trip"]); assert_eq!(l(&m, 2, true), ["run", "exam"]); m.day = Some(m.today() + 1); assert_eq!(l(&m, 5, true), ["run"]); m.day = Some(m.today()); assert_eq!(l(&m, 5, true), ["over", "run"]); m.day = Some(m.today() + 3); assert!(l(&m, 5, true).is_empty());
     }
     #[test] fn the_pill_sings_only_when_it_should() {
-        use crate::views::{View, SING_PAD};
-        let line = |t: f64, s: &str| Line { t, end: t + 2.0, text: s.into(), words: vec![] }; let mut m = Model { now: 100.0, media: Some(Media { playing: true, pos: 0.0, at: 100.0, rate: 1.0, end: 60.0, title: "Song".into(), ..Default::default() }), ..Default::default() }; m.lines = vec![line(5.0, "one"), line(8.0, ""), line(12.0, "two")];
-        m.sung = Sung { w: 3.0, title: "Song".into(), lines: vec!["one".into(), "".into(), "two".into()], wait: false }; let small = View::Music.size(&m); m.track(&[Live::Media]); m.track(&[Live::Media, Live::Ai]); assert!(!m.sings()); assert_eq!(small, (4.4, 1.0, 0.5), "off: as it always was"); assert_eq!(m.order(), [Live::Ai, Live::Media]);
-        m.x.sing = true; assert!(m.sings()); assert_eq!(View::Music.size(&m), (3.0 + SING_PAD, 1.0, 0.5)); assert_eq!(m.order(), [Live::Media, Live::Ai], "the line stays, the other one is a ball"); m.pinned = Some(Live::Ai); assert_eq!(m.order()[0], Live::Ai, "the wheel still chooses"); m.pinned = None; m.timer_done = Some(100.0); assert_eq!(m.order()[0], Live::Ai); m.timer_done = None;
-        let at = |m: &mut Model, s: f64| { m.now = 100.0 + s; let (a, b, t) = m.sung_now(); (a.0.to_string(), a.1, b.0.to_string(), (t * 10.0).round() / 10.0) };
-        assert_eq!(at(&mut m, 1.0), ("Song".into(), true, "Song".into(), 9.0)); assert_eq!(at(&mut m, 5.5), ("one".into(), false, "Song".into(), 0.5)); assert_eq!(at(&mut m, 9.0), ("Song".into(), true, "one".into(), 1.0), "nobody sings"); assert_eq!(at(&mut m, 40.0), ("two".into(), false, "Song".into(), 28.0), "the last line stays");
-        if let Some(k) = &mut m.media { k.playing = false; } assert!(!m.sings()); assert_eq!(View::Music.size(&m), small, "paused: the usual pill"); if let Some(k) = &mut m.media { k.playing = true; } m.sung.lines.clear(); assert!(!m.sings(), "no synced lyrics"); m.sung.wait = true; assert!(m.sings()); m.lines.clear(); assert_eq!(at(&mut m, 9.0).0, "Song"); m.media = None; assert!(!m.sings());
+        use crate::views::{View, SING_PAD}; let mut m = Model { now: 100.0, media: Some(Media { playing: true, pos: 0.0, at: 100.0, rate: 1.0, end: 90.0, ..Default::default() }), ..Default::default() }; let l = |t: f64, end: f64, s: &str| Line { t, end, text: s.into(), words: vec![] };
+        m.sung = crate::lyrics::pill(&[l(5.0, 8.0, "one"), l(8.0, 30.0, ""), l(30.0, 33.0, "two"), l(33.0, 38.0, "three")], |s| s.len() as f32); let small = (4.4, 1.0, 0.5); let wide = (5.0 + SING_PAD, 1.0, 0.5); let at = |m: &mut Model, s: f64| { m.now = 100.0 + s; (m.sung_now().map(|x| m.sung.lines[x.0].text.clone()), View::Music.size(m)) }; m.track(&[Live::Media]); m.track(&[Live::Media, Live::Ai]);
+        assert_eq!(at(&mut m, 6.0), (None, small), "off: as it always was"); assert_eq!(m.order(), [Live::Ai, Live::Media]); m.x.sing = true; assert_eq!(at(&mut m, 1.0), (None, small), "before the first line"); assert_eq!(m.order(), [Live::Media, Live::Ai], "the music stays in front, also in a break"); assert_eq!(at(&mut m, 6.0), (Some("one".into()), wide)); assert_eq!(at(&mut m, 20.0), (None, small), "nobody sings"); assert_eq!(at(&mut m, 29.7).0.as_deref(), Some("two"), "it opens just before"); assert_eq!(at(&mut m, 34.0).0.as_deref(), Some("three")); assert_eq!(at(&mut m, 60.0), (None, small), "after the last one");
+        m.pinned = Some(Live::Ai); assert_eq!(m.order()[0], Live::Ai, "the wheel still chooses"); m.pinned = None; m.timer_done = Some(100.0); assert_eq!(m.order()[0], Live::Ai); m.timer_done = None; at(&mut m, 6.0); if let Some(k) = &mut m.media { k.playing = false; k.pos = 6.0; } assert_eq!(at(&mut m, 6.0), (None, small), "paused"); assert_eq!(m.order()[0], Live::Ai);
+        if let Some(k) = &mut m.media { k.playing = true; k.pos = 0.0; } m.sung = Default::default(); assert_eq!(at(&mut m, 6.0), (None, small), "no synced lyrics"); m.media = None; assert_eq!(at(&mut m, 6.0), (None, small));
     }
     #[test] fn dates_round_trip() { for z in [-1, 0, 59, 60, 11016, 20809, 30000] { let (y, m, d) = civil(z); assert_eq!(days(y, m, d), z); } assert_eq!(civil(days(2026, 12, 22)), (2026, 12, 22)); assert_eq!(days(2026, 12, 22).rem_euclid(7), 5); }
     #[test] fn the_newest_activity_leads_and_a_short_gap_keeps_the_place() {

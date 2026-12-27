@@ -282,11 +282,12 @@ impl Ui<'_, '_> {
         }
     }
     /// cover with the flip of a song change: squeeze away, open blurred, sharpen
-    /// the line that is sung now, between the cover and the waveform. The next one rises into its place within a third of a second
+    /// The line that is sung now, between the cover and the waveform. The next one rises into its place within a third of a second. A line that does not fit rolls along with the singer
     fn sung(&self, q: R) {
-        let (u, m, p) = (self.u, self.m, self.p); let (x0, x1) = (q.x + q.h / 2.0 + 0.53 * u, q.x + q.w - self.end(q) - 0.815 * u); if x1 - x0 < 0.4 * u { return; } let (now, old, age) = m.sung_now();
-        let k = if crate::sys::calm() { 1.0 } else { let t = (age / 0.32).clamp(0.0, 1.0) as f32; 1.0 - (1.0 - t).powi(3) }; let w = (m.sung.w + 0.1) * u; let put = |s: (&str, bool), dy: f32, a: f32| if a > 0.0 { self.t(s.0, x0, q.cy() + dy * u, w, SING_TEXT, 600, Al::L, if s.1 { GREY } else { WHITE }.a(a)) };
-        p.clip(r(x0 - 1.0, q.y, x1 - x0 + 2.0, q.h), || { put(old, -0.5 * k, 1.0 - k); put(now, 0.5 * (1.0 - k), k); });
+        let (u, m, p) = (self.u, self.m, self.p); let (x0, x1) = (q.x + q.h / 2.0 + 0.53 * u, q.x + q.w - self.end(q) - 0.815 * u); let Some((i, pos)) = m.sung_now() else { return }; if x1 - x0 < 0.4 * u { return; } let l = &m.sung.lines[i]; let room = m.sung.w + 0.02;
+        let k = if crate::sys::calm() { 1.0 } else { let t = ((pos - l.from) / 0.32).clamp(0.0, 1.0) as f32; 1.0 - (1.0 - t).powi(3) };
+        let put = |l: &crate::model::SungLine, dy: f32, a: f32| if a > 0.0 { let d = l.roll(pos, room); let (left, right) = ((d / 0.5).min(1.0), ((l.w - room - d) / 0.5).clamp(0.0, 1.0)); p.faded_x(r(x0 - 0.06 * u, q.y, x1 - x0 + 0.12 * u, q.h), 0.7 * u, 1.0 - left, 1.0 - right, || self.t(&l.text, x0 - d * u, q.cy() + dy * u, (l.w + 0.3) * u, SING_TEXT, 600, Al::L, WHITE.a(a))) };
+        if let Some(o) = i.checked_sub(1).map(|i| &m.sung.lines[i]).filter(|o| o.until >= l.from) { put(o, -0.5 * k, 1.0 - k); } put(l, 0.5 * (1.0 - k), k);
     }
     pub fn cover(&self, q: R, rad: f32) {
         let (p, m) = (self.p, self.m); let t = (m.now - m.flip_at) as f32 * 1000.0; let rad = rad * self.u;
@@ -476,7 +477,7 @@ pub fn tab_under(v: &[f32; 6], x: f32) -> f32 { let x = x.clamp(0.0, v[5]); (0..
 /// the tab a page belongs to
 pub fn tab_of(v: View) -> usize { match v { View::Tray => 5, View::Clips => 4, View::Power => 3, View::Grid | View::TimerX | View::TimerSet | View::Remind | View::Calendar | View::Prompt | View::Wipe | View::Trans | View::Notes | View::Breathe | View::Ocr | View::Stats | View::Remove => 1, View::Buds => 2, _ => 0 } }
 /// the pill with lyrics: how wide it gets at most, what the cover, the waveform and the gaps take of that, and the size of the text
-pub const SING: f32 = 11.0; pub const SING_PAD: f32 = 2.26; pub const SING_TEXT: f32 = 0.42;
+pub const SING: f32 = 8.2; pub const SING_PAD: f32 = 2.26; pub const SING_TEXT: f32 = 0.42;
 /// a bar with a drop of glass on its end while you hold it
 pub fn slide(p: &Pen, k: &crate::drop::Knob, v: R, val: f32, u: f32, c: C, now: f64) {
     let l = k.lift.x as f32; let bar = |p: &Pen| bars::draw(p, Style::Thick, v, Some(val), c, now); if l <= 0.01 { return bar(p); }

@@ -384,6 +384,14 @@ impl<'a> Pen<'a> {
             self.c.CreateLinearGradientBrush(&p, None, &col).ok()
         }
     }
+    /// What is drawn inside goes no farther than `q`. Its left and right end fade out over `w` to `a` and `b`; 1 = no fade
+    pub fn faded_x(&self, q: R, w: f32, a: f32, b: f32, draw: impl FnOnce()) { self.clip(q, || {
+        if a >= 1.0 && b >= 1.0 { return draw(); } unsafe {
+            let k = (w / q.w).clamp(0.01, 0.49); let st: Vec<_> = [(0.0, a), (k, 1.0), (1.0 - k, 1.0), (1.0, b)].into_iter().map(|(t, a)| D2D1_GRADIENT_STOP { position: t, color: BLACK.a(a).d() }).collect(); let p = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: D2D_POINT_2F { x: q.x, y: q.y }, endPoint: D2D_POINT_2F { x: q.x + q.w, y: q.y } };
+            let Ok(b) = self.c.CreateGradientStopCollection(&st, D2D1_COLOR_SPACE_SRGB, D2D1_COLOR_SPACE_SRGB, D2D1_BUFFER_PRECISION_8BPC_UNORM, D2D1_EXTEND_MODE_CLAMP, D2D1_COLOR_INTERPOLATION_MODE_PREMULTIPLIED).and_then(|c| self.c.CreateLinearGradientBrush(&p, None, &c)) else { return draw() };
+            let l = D2D1_LAYER_PARAMETERS1 { contentBounds: q.f(), geometricMask: std::mem::ManuallyDrop::new(None), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: Matrix3x2::identity(), opacity: 1.0, opacityBrush: std::mem::ManuallyDrop::new(b.cast().ok()), layerOptions: D2D1_LAYER_OPTIONS1_NONE };
+            self.c.PushLayer(&l, None); draw(); self.c.PopLayer(); drop(std::mem::ManuallyDrop::into_inner(l.opacityBrush));
+        } }) }
     /// what is drawn inside fades out over `h` at the top and the bottom
     pub fn faded(&self, q: R, h: f32, draw: impl FnOnce()) {
         unsafe {

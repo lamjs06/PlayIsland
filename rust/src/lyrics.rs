@@ -43,22 +43,31 @@ fn simp(s: &str) -> String {
 }
 pub fn bare(t: &str) -> &str { let i = t.char_indices().find(|&(i, c)| i > 0 && ("〈《「【(（[|".contains(c) || ("-–—".contains(c) && (t[..i].ends_with(' ') || !t.is_ascii())))).map_or(t.len(), |x| x.0); let b = t[..i].trim(); if b.is_empty() { t } else { b } }
 fn key_file(k: &str) -> std::path::PathBuf { let mut h = 0xcbf29ce484222325u64; for b in k.bytes() { h = (h ^ b as u64).wrapping_mul(0x100000001b3); } data_dir().join("lyrics").join(format!("w1-{h:016x}.json")) }
-/// the lines as the pill shows them. `w`: how wide a text is there, in heights of the pill
-pub fn pill(title: &str, l: &[Line], w: impl Fn(&str) -> f32) -> crate::model::Sung {
-    use crate::views::{SING, SING_PAD}; let cut = |s: &str| shorten(&s.split_whitespace().collect::<Vec<_>>().join(" "), |x| w(x) <= SING - SING_PAD); let (title, lines) = (cut(title), l.iter().map(|l| cut(&l.text)).collect::<Vec<_>>());
-    crate::model::Sung { w: lines.iter().map(|s| w(s)).fold(w(&title), f32::max), title, lines, wait: false }
-}
-/// a line that is too long ends after a whole word, with "…". Where there are no words, as in Chinese, after a letter
-fn shorten(s: &str, fits: impl Fn(&str) -> bool) -> String {
-    if fits(s) { return s.into(); } let c: Vec<char> = s.chars().collect(); let with = |n: usize| format!("{}…", c[..n].iter().collect::<String>().trim_end_matches(|k: char| k.is_whitespace() || ",;:.-–—(、，。；：".contains(k)));
-    let (mut a, mut b) = (0, c.len()); while a + 1 < b { let n = (a + b) / 2; if fits(&with(n)) { a = n } else { b = n } }
-    let word = if c.get(a).map_or(true, |k| k.is_whitespace()) { a } else { c[..a].iter().rposition(|k| k.is_whitespace()).unwrap_or(0) }; with(if word * 10 >= a * 6 { word } else { a })
+/// The lines as the pill shows them, with the way each one rolls. `w`: how wide a text is there, in heights of the pill
+pub fn pill(l: &[Line], w: impl Fn(&str) -> f32) -> crate::model::Sung {
+    use crate::{model::SungLine, views::{SING, SING_PAD}}; let mut v: Vec<SungLine> = vec![];
+    for (i, k) in l.iter().enumerate() {
+        let text = if k.words.is_empty() { k.text.split_whitespace().collect::<Vec<_>>().join(" ") } else { k.text.clone() }; if text.trim().is_empty() { continue; }
+        // the next words, and when this line is over: known from its words or its own end, else guessed from how long it is
+        let next = l[i + 1..].iter().find(|n| !n.text.trim().is_empty()).map_or(f64::INFINITY, |n| n.t); let stop = l.get(i + 1).map_or(next, |n| n.t); let guess = 1.2 + text.chars().map(|c| if c as u32 >= 0x2E80 { 0.38 } else { 0.15 }).sum::<f64>(); let most = stop.min(k.end.max(k.t)) - k.t;
+        let end = k.words.last().map_or(k.t + if k.end < stop - 0.05 { most } else if most <= guess * 1.6 { most * 0.92 } else { guess }, |x| x.1).max(k.t + 0.2); let all = w(&text);
+        // the place in the text that is sung: at the start of each word where the source knows the words, else evenly over the line
+        let mut at: Vec<(f64, f32)> = if k.words.is_empty() { vec![(k.t, 0.0)] } else { let u: Vec<u16> = text.encode_utf16().collect(); k.words.iter().map(|x| (x.0, w(&String::from_utf16_lossy(&u[..(x.2 as usize).min(u.len())])))).collect() }; at.push((end, all)); at.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // a short pause keeps the line; in a long one nobody sings, and the pill is the usual one until just before the next words
+        let until = if next - (end + 2.0) >= 4.0 { end + 2.0 } else { next }; let from = if v.last().map_or(true, |p| p.until < k.t - 0.5) { k.t - 0.5 } else { k.t }; v.push(SungLine { from, t: k.t, until, text, w: all, at });
+    }
+    crate::model::Sung { w: v.iter().map(|x| x.w).fold(0.0, f32::max).min(SING - SING_PAD), lines: v }
 }
 #[cfg(test)]
-#[test] fn long_lines_end_after_a_word() {
-    let n = |m: usize| move |s: &str| s.chars().count() <= m; assert_eq!(shorten("short", n(9)), "short"); assert_eq!(shorten("", n(9)), ""); assert_eq!(shorten("I will always love you, my darling", n(26)), "I will always love you…"); assert_eq!(shorten("I will always love you, my darling", n(16)), "I will always…");
-    assert_eq!(shorten("Supercalifragilistic", n(9)), "Supercal…"); assert_eq!(shorten("月亮代表我的心我爱你有多深", n(7)), "月亮代表我的…"); assert_eq!(shorten("哦 月亮代表我的心我爱你有多深", n(8)), "哦 月亮代表我…"); for m in 1..40 { let s = shorten("Is this the real life? Is this just fantasy?", n(m)); assert!(s.chars().count() <= m.max(1), "{m}: {s}"); assert!(!s.contains(" …")); }
-    let l = |s: &str| Line { t: 0.0, end: 1.0, text: s.into(), words: vec![] }; let p = pill("Title", &[l("  two   words "), l(""), l(&"word ".repeat(60))], |s| s.chars().count() as f32 * 0.21); assert_eq!((p.lines[0].as_str(), p.lines[1].as_str()), ("two words", "")); assert!(p.lines[2].ends_with("word…") && p.w <= crate::views::SING - crate::views::SING_PAD && p.w > 7.0);
+#[test] fn long_lines_roll_with_the_song() {
+    use crate::views::{SING, SING_PAD}; let l = |t: f64, end: f64, s: &str| Line { t, end, text: s.into(), words: vec![] }; let w = |s: &str| s.chars().count() as f32 * 0.21; let room = SING - SING_PAD; let long = "This all or nothing way of loving got me sleeping without you";
+    let p = pill(&[l(10.0, 14.0, long), l(14.0, 15.0, " two   words "), l(15.0, 40.0, ""), l(40.0, 45.0, "again")], w); assert_eq!(p.lines.len(), 3, "an empty line is no line"); assert_eq!((p.w, p.lines[1].text.as_str()), (room, "two words")); let a = &p.lines[0]; assert_eq!(a.text, long, "nothing is cut off");
+    // starts at its beginning, never goes back, the sung place is always in view, and its end is there before the next line comes
+    let mut was = 0.0; for i in 0..=400 { let s = 9.5 + i as f64 * 4.5 / 400.0; let r = a.roll(s, room); assert!(r >= was, "goes back"); assert!(r - was < 0.2, "jumps"); let x = a.sung_to(s); assert!(x >= r - 0.001 && x <= r + room + 0.001, "{s}: sung {x}, shown from {r}"); was = r; } assert_eq!(a.roll(10.2, room), 0.0); assert!((a.roll(13.5, room) - (a.w - room)).abs() < 0.001, "all of it was shown"); assert_eq!(p.lines[1].roll(14.9, room), 0.0, "a short line stands");
+    assert!(p.lines[1].until < 25.0 && (p.lines[2].from - 39.5).abs() < 0.01 && p.lines[2].until < 60.0, "a long break: the usual pill"); let p = pill(&[l(1.0, 3.0, "one"), l(3.0, 4.0, ""), l(4.0, 6.0, "two")], w); assert_eq!((p.lines[0].until, p.lines[1].from), (4.0, 4.0), "a short pause keeps the line");
+    // with the times of the words it goes by them, not evenly
+    let k = Line { t: 0.0, end: 10.0, text: long.into(), words: vec![(0.0, 0.5, 0, 4), (0.5, 1.0, 5, 3), (8.0, 9.0, 27, 6), (9.0, 10.0, 41, 8)] }; let p = pill(&[k], w); assert!((p.lines[0].sung_to(8.0) - w(&long[..27])).abs() < 0.01); assert!((p.lines[0].sung_to(9.0) - w(&long[..41])).abs() < 0.01); assert!(pill(&[], w).lines.is_empty());
+    for bad in [l(5.0, 2.0, "end before start"), l(-3.0, f64::MAX, "x"), Line { words: vec![(3.0, 2.0, 900, 5)], ..l(0.0, 1.0, "短") }] { let p = pill(&[bad], w); for s in [-9.0, 0.0, 3.0, 1e6] { assert!(p.lines[0].roll(s, room).is_finite()); } }
 }
 fn to_json(l: &[Line]) -> Value { json!(l.iter().map(|l| json!([l.t, l.end, l.text, l.words.iter().map(|w| json!([w.0, w.1, w.2, w.3])).collect::<Vec<_>>()])).collect::<Vec<_>>()) }
 fn from_json(v: &Value) -> Vec<Line> { v.as_array().map_or(vec![], |a| a.iter().map(|l| Line { t: l[0].as_f64().unwrap_or(0.0), end: l[1].as_f64().unwrap_or(0.0), text: l[2].as_str().unwrap_or("").into(), words: l[3].as_array().map_or(vec![], |w| w.iter().map(|w| (w[0].as_f64().unwrap_or(0.0), w[1].as_f64().unwrap_or(0.0), w[2].as_u64().unwrap_or(0) as u32, w[3].as_u64().unwrap_or(0) as u32)).collect()) }).collect()) }

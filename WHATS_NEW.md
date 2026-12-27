@@ -1,7 +1,7 @@
 # Next big version
 
 ## New
-- **Always show lyrics.** The line that is sung now stays in the pill, between the cover and the waveform, while music plays. It is off until you turn it on in Settings, Activities, Music and messages.
+- **Always show lyrics.** The line that is sung now stands in the pill while music plays. A long line rolls along with the singer. When nobody sings, you see the usual music pill. It is off until you turn it on in Settings, Activities, Music and messages.
 
 # What is new in PlayIsland 2.1.1
 
