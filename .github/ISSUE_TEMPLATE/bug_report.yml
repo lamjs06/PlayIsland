@@ -1,0 +1,29 @@
+name: Something does not work · 出现问题
+description: Three things help the most - the report from Settings, a screenshot, and the steps. 中文也可以。
+labels: [bug]
+body:
+  - type: textarea
+    id: report
+    attributes:
+      label: The report from PlayIsland · PlayIsland 的报告
+      description: "In PlayIsland: Settings, General, **Report a problem**. It copies the version, your graphics card and the log, without your name. Read it, then paste it here. · 在 PlayIsland 中打开“设置 > 通用 > 报告问题”，它会拷贝版本、显卡和日志（不含你的名字）。请先看一遍，再粘贴到这里。"
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do, and what happened? · 你做了什么，发生了什么？
+      placeholder: |
+        1. I clicked ...
+        2. I expected ...
+        3. Instead ...
+    validations:
+      required: true
+  - type: textarea
+    id: picture
+    attributes:
+      label: A screenshot · 截图
+      description: "Press Win + Shift + S, then paste it here with Ctrl + V. Cover what is private. · 按 Win + Shift + S 截图，再按 Ctrl + V 粘贴。请遮住私人内容。"
+    validations:
+      required: false

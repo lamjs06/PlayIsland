@@ -1,6 +1,6 @@
 name: Release
 
-# A tag like v2.1.0 builds the files and puts them on a DRAFT release. Nobody gets an update until you press Publish on GitHub.
+# A tag like v2.1.1 builds the files and puts them on a DRAFT release. Nobody gets an update until you press Publish on GitHub.
 on:
   push:
     tags: ['v*']
@@ -64,4 +64,4 @@ jobs:
           sums=$(cat upload/SHA256SUMS.txt)
           notes=$(cat "docs/release-$TAG.md")
           printf '%s' "${notes/CHECKSUMS/"$sums"}" > notes.md
-          gh release create "$TAG" --draft --verify-tag --title "PlayIsland ${TAG#v}" --notes-file notes.md upload/PlayIsland.exe upload/FakeLock.exe upload/PlayIsland.zip upload/SHA256SUMS.txt
+          gh release create "$TAG" --draft --verify-tag --title "PlayIsland ${TAG#v}" --notes-file notes.md upload/PlayIsland.exe upload/SHA256SUMS.txt

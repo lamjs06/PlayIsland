@@ -1,5 +1,5 @@
 # Makes dist\upload: the only files that go on a GitHub release. It never uploads anything itself.
-#   powershell -ExecutionPolicy Bypass -File .\installer\release.ps1 [-Tag v2.1.0]
+#   powershell -ExecutionPolicy Bypass -File .\installer\release.ps1 [-Tag v2.1.1]
 # It stops if a private file is in git, or if PlayIsland.exe holds a file that is not in git.
 param([string]$Tag)
 $ErrorActionPreference = 'Stop'
@@ -33,9 +33,7 @@ foreach ($f in "$repo\rust\target\release\fakelock.exe", "$PSScriptRoot\obj\face
 # ---- the upload folder is made new each time, from names and not from what lies around ----
 Remove-Item $up -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory $up | Out-Null
 Copy-Item "$dist\PlayIsland.exe" $up
-Copy-Item "$dist\PlayIsland.exe" "$up\FakeLock.exe"   # version 1.8 looks for this name when it updates
-Compress-Archive -LiteralPath "$up\PlayIsland.exe" -DestinationPath "$up\PlayIsland.zip"   # the same exe, for browsers that block an exe
-$sums = foreach ($f in 'PlayIsland.exe', 'FakeLock.exe', 'PlayIsland.zip') { "$((Get-FileHash "$up\$f" -Algorithm SHA256).Hash.ToLower())  $f" }
-[IO.File]::WriteAllText("$up\SHA256SUMS.txt", ($sums -join "`n") + "`n")
+$sums = "$((Get-FileHash "$up\PlayIsland.exe" -Algorithm SHA256).Hash.ToLower())  PlayIsland.exe"
+[IO.File]::WriteAllText("$up\SHA256SUMS.txt", $sums + "`n")
 "Release $version is in $up, with $($inside.Count) files from git inside"
 $sums
