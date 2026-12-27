@@ -22,7 +22,7 @@ fn main() {
     // one copy only
     let _m = util::alone(windows::core::w!("Local\\PlayIslandScreen"), if arg("--restarted").is_some() { 20 } else { 0 }); if _m.is_none() && arg("--bench").is_none() { util::log("another PlayIsland is running"); return; }
     // an old copy, started by something the move to the new names did not reach, is ended; this one then holds its name too, so no old one can start later
-    let _old = util::alone(util::old::ALONE, 0).or_else(|| { util::log("ending an old copy"); for (pid, _, n) in sys::processes() { if n == util::old::EXE { needs::stop(pid); } } util::alone(util::old::ALONE, 6) }); if _old.is_none() && arg("--bench").is_none() { util::log("an old copy is still running, so this one stops"); return; }
+    let bench = arg("--bench").is_some(); /* the benchmark runs beside a real island and leaves it alone */ let _old = if bench { None } else { util::alone(util::old::ALONE, 0).or_else(|| { util::log("ending an old copy"); for (pid, _, n) in sys::processes() { if n == util::old::EXE { needs::stop(pid); } } util::alone(util::old::ALONE, 6) }) }; if _old.is_none() && !bench { util::log("an old copy is still running, so this one stops"); return; }
     std::panic::set_hook(Box::new(|i| { util::log(&format!("error: {i}")); if std::thread::current().name() == Some("main") && !glass::GUARD.load(std::sync::atomic::Ordering::Relaxed) { app::come_back(); app::die(); } }));
     if let Err(e) = app::run(app::Opts { logon: arg("--logon").is_some(), demo: next("--lock-demo").and_then(|s| s.parse().ok()), bench: next("--bench") }) { util::log(&format!("stopped: {e}")); app::come_back(); app::die(); }
 }

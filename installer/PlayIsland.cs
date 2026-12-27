@@ -59,15 +59,19 @@ static class Program
                     catch (Exception e)
                     {
                         // nothing was changed: the old version goes on
-                        Sys.Log("moving from the old names", e); if (wasRunning) was.Start(); if (quiet) return 2;
+                        Sys.Root = was.Dir; Sys.Log("moving from the old names", e); if (wasRunning) was.Start(); if (quiet) return 2;
                         MessageBox.Show(Lang.T("PlayIsland could not move your settings, so the old version stays. Restart the PC and try again.") + "\n\n" + e.Message, "PlayIsland", MessageBoxButtons.OK, MessageBoxIcon.Warning); return 2;
                     }
-                Directory.CreateDirectory(Dir);
-                if (installed != null) File.WriteAllText(Path.Combine(Dir, "updated.txt"), installed);   // Settings then shows what is new, not the whole tour
-                Extract();
                 string exe = Path.Combine(Dir, "PlayIsland.exe");
-                if (!inDir) CopyRetry(self, exe);
-                File.WriteAllText(verFile, ver);
+                try
+                {
+                    Directory.CreateDirectory(Dir);
+                    if (installed != null) File.WriteAllText(Path.Combine(Dir, "updated.txt"), installed);   // Settings then shows what is new, not the whole tour
+                    Extract();
+                    if (!inDir) CopyRetry(self, exe);
+                    File.WriteAllText(verFile, ver);
+                }
+                catch (Exception) { if (bring && wasRunning) was.Start(); throw; }   // a full disk, for example: the old version is still whole, and the next try begins again
                 Sys.Shortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "PlayIsland.lnk"), exe, "", Dir, "PlayIsland settings");
                 Register(exe, ver);
                 if (older) was.Tidy(() => { Sys.SetStartup(true); return Sys.StartsWithWindows(); });
