@@ -113,6 +113,11 @@ impl Island {
         let l = self.lift.x as f32; let (w, h) = ((self.w.x as f32 + 0.47 * l + self.balls.swell()) * u, (self.h.x as f32 + 0.13 * l) * u);
         let dx = self.flow.as_ref().filter(|f| f.shake).map_or(0.0, |f| 0.28 * u * anim::atf(f.t, &[(150.0, 0.0, Lin), (200.0, -1.0, Lin), (270.0, 1.0, Lin), (340.0, -0.8, Lin), (410.0, 0.6, Lin), (480.0, -0.3, Lin), (580.0, 0.0, Out)])); r(cx - w / 2.0 + dx, top, w, h)
     }
+    /// where the mouse counts, in the same places as `draw`: the pill or page up to the top edge, the tab bar below it and the balls beside it
+    pub fn area(&self, m: &Model, cx: f32, top: f32, u: f32) -> R {
+        let q = self.rect(cx, top, u); let (mut l, mut e, mut b) = (q.x, q.x + q.w, q.y + q.h); if self.cur.tabs() { let z = bar_zoom(m); b += 1.5 * u * z; let k = 2.7 * u * z; l = l.min(q.cx() - k); e = e.max(q.cx() + k); }
+        let (x, y) = self.reach(); l = l.min(q.cx() - x * u); e = e.max(q.cx() + y * u); r(l, 0.0, e - l, b)
+    }
     pub fn draw(&mut self, p: &Pen, m: &Model, cx: f32, top: f32, u: f32) {
         let q = self.rect(cx, top, u); let rad = (self.rad.x as f32 * u).min(q.h / 2.0).max(if self.h.x < 1.4 { q.h / 2.0 } else { 0.0 }); let mut hits = vec![];
         let a = self.shown.x as f32; self.glass = Default::default(); if a <= 0.0 { self.hits.clear(); return; }

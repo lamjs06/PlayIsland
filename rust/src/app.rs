@@ -23,7 +23,8 @@ struct App { /// a code of BitChord is on the island; the song whose cover was l
     pics: Option<usize>, /// when to look next whether a bar lies over the island, and how often it was put back on top
     top_at: f64, tops: u32, lifted: Option<Vec<PathBuf>>, vis: HWND, inp: HWND, lockw: HWND, blanks: Vec<HWND>, isurf: Option<Surface>, see: Option<crate::behind::Behind>, /// no new try before this
     see_at: f64, shot_at: f64, /// the blur behind an open page; Some(None) = this Windows cannot
-    blur: Option<Option<crate::blur::Blur>>, lsurf: Option<Surface>, engine: Option<crate::glass::Engine>, /// the glass of this lock, and since when
+    /// where the mouse counts now, on the screen
+    hit: RECT, blur: Option<Option<crate::blur::Blur>>, lsurf: Option<Surface>, engine: Option<crate::glass::Engine>, /// the glass of this lock, and since when
     glass: Option<(crate::glass::Glass, f64)>, rect: RECT, moving: bool, last: Instant, dirty: bool,
     locked: bool, full: bool, leave: Option<f64>, down: Option<(f32, f32)>, /// how clear the bottom of an open page should be, and when to look again
     clear: f32, look_at: f64, trim: Option<f64>, wall_stamp: String, art: Option<Vec<u8>>, face: Option<(auth::Face, f64)>, opened: Option<View>,
@@ -51,12 +52,12 @@ fn lp(l: LPARAM) -> (f32, f32) { ((l.0 & 0xffff) as i16 as f32, (l.0 >> 16 & 0xf
 unsafe extern "system" fn wndproc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match msg {
         WM_WINDOWPOSCHANGING => { // other shells push top windows below their bar: keep ours where we put it
-            let p = &mut *(l.0 as *mut WINDOWPOS); if let Some(Some(y)) = with(|a| (h == a.vis).then_some(a.geo.mon.top)) { if !p.flags.contains(SWP_NOMOVE) { p.y = y; } } return LRESULT(0) }
+            let p = &mut *(l.0 as *mut WINDOWPOS); if let Some(Some(y)) = with(|a| if h == a.vis { Some(a.geo.mon.top) } else if h == a.inp { Some(a.hit.top) } else { None }) { if !p.flags.contains(SWP_NOMOVE) { p.y = y; } } return LRESULT(0) }
         WM_MOUSEACTIVATE => return LRESULT(if with(|a| h == a.lockw).unwrap_or(false) { MA_ACTIVATE } else { MA_NOACTIVATE } as isize),
         WM_SETCURSOR => { SetCursor(LoadCursorW(None, IDC_ARROW).unwrap_or_default()); return LRESULT(1) }
         WM_CLOSE => return LRESULT(0),
         WM_POWERBROADCAST if w.0 as u32 == PBT_POWERSETTINGCHANGE => { let s = &*(l.0 as *const POWERBROADCAST_SETTING); let (g, v) = (s.PowerSetting, s.Data[0] as u32); if with(|a| a.power(g, v)).is_none() { with_later(h, msg, w, l); } return LRESULT(1) }
-        WM_MOUSEMOVE | WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONUP | WM_CHAR | WM_KEYDOWN | WM_CLIPBOARDUPDATE | WM_SETTINGCHANGE | WM_DISPLAYCHANGE | WM_POWERBROADCAST | WM_WTSSESSION_CHANGE | WM_ENDSESSION | WM_MOUSEWHEEL | WM_ACTIVATE => {
+        WM_MOUSEMOVE | WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONUP | WM_CHAR | WM_KEYDOWN | WM_CLIPBOARDUPDATE | WM_SETTINGCHANGE | WM_DISPLAYCHANGE | WM_DPICHANGED | WM_POWERBROADCAST | WM_WTSSESSION_CHANGE | WM_ENDSESSION | WM_MOUSEWHEEL | WM_ACTIVATE => {
             if with(|a| a.message(h, msg, w, l)).is_none() { with_later(h, msg, w, l); } if msg != WM_KEYDOWN && msg != WM_ACTIVATE { return LRESULT(0); }
         }
         _ => {}
@@ -110,7 +111,7 @@ pub fn run(o: Opts) -> Result<()> { unsafe {
     // the lock comes first; everything else starts after its first frame is on screen
     if (o.logon && a.on("logonLock", false) && a.on("lockScreen", true)) || o.demo.is_some() { a.lock("start"); log(&format!("lock on screen after {} ms", t0.elapsed().as_millis())); }
     if o.logon { a.hello = Some(if a.locked { f64::INFINITY } else { 1.5 }); }
-    sys::ISLAND.store(a.on("notch", true), Relaxed); a.place(); watchdog(a.vis.0 as isize); if a.on("glass", true) && o.bench.is_none() { crate::glass::load(&a.g); }
+    sys::ISLAND.store(a.on("notch", true), Relaxed); a.tell_size(); a.place(); watchdog(a.vis.0 as isize); if a.on("glass", true) && o.bench.is_none() { crate::glass::load(&a.g); }
     for id in [GUID_ACDC_POWER_SOURCE, GUID_BATTERY_PERCENTAGE_REMAINING, GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS] { let _ = RegisterPowerSettingNotification(vis, &id, DEVICE_NOTIFY_WINDOW_HANDLE); }
     let _ = WTSRegisterSessionNotification(vis, NOTIFY_FOR_THIS_SESSION); let _ = windows::Win32::System::DataExchange::AddClipboardFormatListener(vis); let _ = RegisterDragDrop(inp, &IDropTarget::from(Drop_));
     SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(front), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS); follow(GetForegroundWindow());
@@ -140,10 +141,50 @@ fn style_time() -> u64 { std::fs::metadata(data_dir().join("style.json")).and_th
 /// the scale of the main screen now; GetDpiForSystem keeps the one from the start of the program
 fn dpi() -> f32 { unsafe { let (mut x, mut y) = (0, 0); if GetDpiForMonitor(MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY), MDT_EFFECTIVE_DPI, &mut x, &mut y).is_ok() && x > 0 { x as f32 } else { GetDpiForSystem() as f32 } } }
 fn geometry(st: &serde_json::Value) -> Geo { unsafe {
-    let mon = RECT { left: 0, top: 0, right: GetSystemMetrics(SM_CXSCREEN), bottom: GetSystemMetrics(SM_CYSCREEN) }; let sc = dpi() / 96.0; let mut r = RECT::default();
-    let h = match FindWindowW(w!("ShellBarraDeMenus"), None) { Ok(b) if GetWindowRect(b, &mut r).is_ok() && r.bottom - r.top > 10 && r.bottom - r.top < 120 => (r.bottom - r.top) as f32, _ => 32.0 * sc };
-    let gap = (h * 0.11).round(); let u = ((h - 2.0 * gap) * st["islandHeight"].as_f64().unwrap_or(100.0) as f32 / 100.0).round(); Geo { mon, u, top: gap + st["islandOffset"].as_f64().unwrap_or(0.0) as f32 * sc }
+    let mon = RECT { left: 0, top: 0, right: GetSystemMetrics(SM_CXSCREEN).max(640), bottom: GetSystemMetrics(SM_CYSCREEN).max(480) }; let mut r = RECT::default();
+    let bar = FindWindowW(w!("ShellBarraDeMenus"), None).ok().filter(|b| GetWindowRect(*b, &mut r).is_ok()).map(|_| (r.bottom - r.top) as f32); let (u, top) = fit((mon.right, mon.bottom), dpi() / 96.0, bar, st["islandHeight"].as_f64(), st["islandOffset"].as_f64()); Geo { mon, u, top }
 } }
+/// How high the pill is, and how far below the top edge. `sc`: the scale of the screen, 1.25 = 125 %. `bar`: how high the menu bar of WacOS is; the pill then sits in it. The last two are the percent and the px from Settings.
+/// Without a bar the pill is 32 px high at 100 %: its smallest text is then as large as the small text of Windows. A large screen with a small scale counts as a larger one, or the pill would be tiny there
+fn fit((w, h): (i32, i32), sc: f32, bar: Option<f32>, size: Option<f64>, off: Option<f64>) -> (f32, f32) {
+    let sc = sc.clamp(1.0, 5.0); let b = bar.filter(|b| (24.0 * sc..=80.0 * sc).contains(b)).unwrap_or(40.0 * sc.max(w.min(h) as f32 / 1440.0));
+    let gap = (b * 0.11).round(); let u = ((b - 2.0 * gap) * size.unwrap_or(100.0).clamp(60.0, 140.0) as f32 / 100.0).round(); (u, gap + off.unwrap_or(0.0).clamp(-15.0, 15.0) as f32 * sc)
+}
+/// the window of the island: in the middle of the top edge, and never wider than the screen. `room`: what it needs, in P
+fn window(m: RECT, u: f32, top: f32, room: (f32, f32)) -> RECT { let w = ((room.0 * u).ceil() as i32).min(m.right - m.left); RECT { left: (m.left + m.right - w) / 2, top: m.top, right: (m.left + m.right + w) / 2, bottom: m.top + ((top + room.1 * u).ceil() as i32).min(m.bottom - m.top) } }
+/// the part of the screen that takes the mouse; whole px, and nothing that is drawn is left out
+fn hit(win: RECT, q: R) -> RECT { RECT { left: win.left + q.x.floor() as i32, top: win.top, right: win.left + (q.x + q.w).ceil() as i32, bottom: win.top + (q.y + q.h).ceil() as i32 } }
+/// how large pages may be at most on this screen, so the largest one is not cut off
+fn most_zoom(m: RECT, u: f32) -> f32 { (((m.bottom - m.top) as f32 / u - 4.5) / 9.5).min(((m.right - m.left) as f32 / u - 1.0) / 19.4).clamp(1.0, 1.7) }
+#[cfg(test)]
+mod geometry_tests {
+    use super::*;
+    /// what is drawn and what takes the mouse, on every screen of the matrix, with and without the menu bar of WacOS
+    #[test] fn the_pill_and_its_mouse_area_match_on_every_screen() {
+        println!("{:>11} {:>5} {:>7} {:>5} {:>4} {:>20} {:>20}", "screen", "scale", "bar", "pill", "top", "drawn (music)", "takes the mouse");
+        for (w, h) in [(1920, 1080), (2560, 1440), (3840, 2160), (1366, 768), (1280, 720), (3440, 1440), (1080, 1920)] { for sc in [1.0, 1.25, 1.5f32] { for bar in [None, Some((30.4 * sc).floor())] {
+            let mon = RECT { left: 0, top: 0, right: w, bottom: h }; let (u, top) = fit((w, h), sc, bar, None, None); let own = bar.unwrap_or(0.0); let at = format!("{w}x{h} at {sc}, bar {bar:?}");
+            // large enough to read and to hit, not more than a tenth of the screen, and inside the bar when there is one
+            assert!(u >= if bar.is_some() { 24.0 } else { 32.0 } * sc - 2.5, "{at}: too small, {u}"); assert!(u < 0.1 * w.min(h) as f32, "{at}: too large, {u}"); assert!(top >= 2.0 && (bar.is_none() || top + u <= own), "{at}: not in the bar");
+            let mut m = Model::default(); m.cal_on = true; m.x.zoom = crate::tools::PAGE.min(most_zoom(mon, u)); m.x.home = crate::tools::home(&serde_json::Value::Null, true, (w as f32 / u - 1.5) / m.x.zoom); let win = window(mon, u, top, room(&m)); assert!(win.left >= 0 && win.right <= w && win.bottom <= h && (win.left - (w - win.right)).abs() <= 1, "{at}: {win:?}"); let cx = (win.right - win.left) as f32 / 2.0;
+            for v in [View::Idle, View::Music, View::Rec, View::Note, View::Home, View::Clips, View::Calendar, View::Agents] {
+                m.note = (v == View::Note).then(|| Shown::new(Note::Volume(0.5, false), m.now, 99.0)); let mut i = Island::new(); i.go(v, &m); for _ in 0..900 { m.now += 1.0 / 144.0; i.step(1.0 / 144.0, &m); }
+                let q = i.rect(cx, top, u); let a = i.area(&m, cx, top, u); let n = hit(win, a); let d = (win.left as f32 + q.x, win.top as f32 + q.y, win.left as f32 + q.x + q.w, win.top as f32 + q.y + q.h);
+                assert!(d.0 >= 0.0 && d.2 <= w as f32 && d.3 <= h as f32, "{at} {v:?}: drawn outside the screen {d:?}"); assert!(n.left as f32 <= d.0 && n.right as f32 >= d.2 && n.top as f32 <= d.1 && n.bottom as f32 >= d.3, "{at} {v:?}: drawn {d:?}, mouse {n:?}");
+                if !v.tabs() { assert!(d.0 - n.left as f32 <= 1.0 && n.right as f32 - d.2 <= 1.0 && n.bottom as f32 - d.3 <= 1.0, "{at} {v:?}: the mouse counts beside the pill, drawn {d:?}, mouse {n:?}"); }
+                // a click on each corner and the middle, the way `message` counts it: from the mouse window back to the island
+                for (x, y) in [(d.0 + 1.0, d.1 + 1.0), (d.2 - 1.0, d.1 + 1.0), (d.0 + 1.0, d.3 - 1.0), (d.2 - 1.0, d.3 - 1.0), ((d.0 + d.2) / 2.0, 0.0)] { assert!(x >= n.left as f32 && x < n.right as f32 && y >= n.top as f32 && y < n.bottom as f32); let x = (x - n.left as f32) + (n.left - win.left) as f32; assert!(x >= q.x && x < q.x + q.w, "{at} {v:?}"); }
+                if v == View::Music { println!("{:>11} {:>4}% {:>7} {u:>5} {top:>4} {:>20} {:>20}", format!("{w}x{h}"), sc * 100.0, bar.map_or("none".into(), |b| b.to_string()), format!("{:.0}..{:.0} x {:.0}..{:.0}", d.0, d.2, d.1, d.3), format!("{}..{} x {}..{}", n.left, n.right, n.top, n.bottom)); }
+            }
+        } } }
+    }
+    /// a bar that hides itself, is broken or is no bar at all does not count; neither do numbers from an old or damaged file
+    #[test] fn odd_numbers_never_give_an_odd_island() {
+        let s = (1920, 1080); let own = fit(s, 1.0, None, None, None); assert_eq!(own, (32.0, 4.0)); for b in [0.0, 2.0, 12.0, 119.0, 1080.0, -40.0, f32::NAN] { assert_eq!(fit(s, 1.0, Some(b), None, None), own, "bar {b}"); }
+        assert_eq!(fit(s, 1.25, Some(38.0), Some(105.0), Some(1.0)), (32.0, 5.25), "the PC of the owner stays as it was"); assert_eq!(fit((3840, 2160), 1.0, None, None, None).0, 46.0, "4K at 100 %: not half as large");
+        for n in [0.0, -5.0, 1e300, f64::NAN, f64::INFINITY] { let (u, t) = fit(s, 1.0, None, Some(n), Some(n)); assert!(u.is_nan() == n.is_nan() && (n.is_nan() || (19.0..=45.0).contains(&u) && t.abs() < 20.0), "{n}: {u} {t}"); } for sc in [0.0, -1.0, 99.0] { assert!((20.0..=200.0).contains(&fit(s, sc, None, None, None).0)); }
+    }
+}
 struct Bench { out: String, at: f64, step: usize, rows: String }
 impl Bench { fn run(&mut self, a: &mut App) {
     // self-driven open/close, for the frame-time check; the second round comes after the Home page was changed and the island was away for a moment
@@ -156,7 +197,7 @@ impl Bench { fn run(&mut self, a: &mut App) {
 } }
 impl App {
     fn new(g: Gfx, rx: std::sync::mpsc::Receiver<Ev>, t0: Instant, style: serde_json::Value, geo: Geo, (vis, inp, lockw): (HWND, HWND, HWND), demo: Option<f64>) -> App {
-        App { pics: None, top_at: 0.0, tops: 0, lifted: None, pair: false, asked: String::new(), slow: vec![], keep: None, sending: None, look_on: false, hush: 0.0, held: None, spot: Default::default(), pick: 0, slow_until: 0.0, no_script: false, sent_at: None, g, rx, t0, m: Model::default(), i: Island::new(), l: Lock::new(), style, geo, vis, inp, lockw, blanks: vec![], isurf: None, see: None, see_at: 0.0, shot_at: 0.0, blur: None, lsurf: None, engine: None, glass: None, rect: RECT::default(), moving: false, last: t0, dirty: true, locked: false, full: false, leave: None, down: None, clear: 0.0, look_at: 0.0, trim: Some(6.0), wall_stamp: String::new(), art: None, face: None, opened: None, rec: None, muted: sys::get_volume().map(|v| v.1), power0: (false, false), real: None, low: 0, demo, grab: None, then_music: false, goal: None, ask: 0.0, frames: vec![], quiet: None, paused_at: 0.0, rest: None, wheel: 0.0, chime: 0.0, track: false, miss: false, review: false, broken: std::env::var("FAKELOCK_GLASS_BREAK").ok().and_then(|s| s.parse().ok()), relook: None, tuck: Tuck { up: Spring::at(0.0), under: false, out: 4.0, check: Some(0.0), peek: None, last: (View::Idle, String::new()) }, stat: std::env::var_os("FAKELOCK_STATS").map(|_| ([0; 3], 0.0)), nonces: HashMap::new(), back: None, half: 0, look_s: 0.0, work: 0.0, rang: 0, joined: vec![], hello: None }
+        App { pics: None, top_at: 0.0, tops: 0, lifted: None, pair: false, asked: String::new(), slow: vec![], keep: None, sending: None, look_on: false, hush: 0.0, held: None, spot: Default::default(), pick: 0, slow_until: 0.0, no_script: false, sent_at: None, g, rx, t0, m: Model::default(), i: Island::new(), l: Lock::new(), style, geo, vis, inp, lockw, blanks: vec![], isurf: None, see: None, see_at: 0.0, shot_at: 0.0, hit: RECT::default(), blur: None, lsurf: None, engine: None, glass: None, rect: RECT::default(), moving: false, last: t0, dirty: true, locked: false, full: false, leave: None, down: None, clear: 0.0, look_at: 0.0, trim: Some(6.0), wall_stamp: String::new(), art: None, face: None, opened: None, rec: None, muted: sys::get_volume().map(|v| v.1), power0: (false, false), real: None, low: 0, demo, grab: None, then_music: false, goal: None, ask: 0.0, frames: vec![], quiet: None, paused_at: 0.0, rest: None, wheel: 0.0, chime: 0.0, track: false, miss: false, review: false, broken: std::env::var("FAKELOCK_GLASS_BREAK").ok().and_then(|s| s.parse().ok()), relook: None, tuck: Tuck { up: Spring::at(0.0), under: false, out: 4.0, check: Some(0.0), peek: None, last: (View::Idle, String::new()) }, stat: std::env::var_os("FAKELOCK_STATS").map(|_| ([0; 3], 0.0)), nonces: HashMap::new(), back: None, half: 0, look_s: 0.0, work: 0.0, rang: 0, joined: vec![], hello: None }
     }
     fn on(&self, k: &str, d: bool) -> bool { if k == "glass" && PLAIN.load(Relaxed) { return false; } self.style["enabled"].as_bool().unwrap_or(true) && self.style[k].as_bool().unwrap_or(d) }
     fn clock(&mut self) { let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }; self.m.clock = Clock { y: t.wYear as i32, mo: t.wMonth as u32, d: t.wDay as u32, h: t.wHour as u32, mi: t.wMinute as u32, s: t.wSecond as u32, wd: (t.wDayOfWeek as u32 + 6) % 7 }; self.m.unix = unix() as i64; }
@@ -197,7 +238,7 @@ impl App {
         if to != self.tuck.up.to { self.tuck.up.go_auto(to); if away { self.tuck.up.kind = COLLAPSE; } self.dirty = true; self.moving = true; }
     }
     /// Another shell puts its bar on top of all windows again after a full-screen app, a menu or a window that closes. Nothing tells us, so this looks soon after another window came to the front, and else every 4 seconds: a few windows, a few microseconds
-    fn stay_on_top(&mut self, now: f64) { if now < self.top_at { return; } self.top_at = now + 4.0; if self.locked || self.full || !self.on("notch", true) || !(sys::bar_over(self.vis, self.geo.mon) || sys::bar_over(self.inp, self.geo.mon)) { return; }
+    fn stay_on_top(&mut self, now: f64) { if now < self.top_at { return; } self.top_at = now + 4.0; if !self.locked && !self.full { self.measure(); /* WacOS can start or end after us */ } if self.locked || self.full || !self.on("notch", true) || !(sys::bar_over(self.vis, self.geo.mon) || sys::bar_over(self.inp, self.geo.mon)) { return; }
         self.tops += 1; if self.tops < 20 || self.tops % 100 == 0 { log(&format!("a bar lay over the island ({}): back on top", self.tops)); } unsafe { for h in [self.vis, self.inp] { let _ = SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } } self.top_at = now + 1.0; }
     /// the window where you arrange Home needs a picture of every widget: one in each turn, together they take a fifth of a second. Then it opens
     fn widget_pictures(&mut self) { let Some(i) = self.pics else { return }; let more = crate::tools::picture(&self.g, &self.m, &data_dir().join("widgets"), i).unwrap_or_else(|e| { log(&format!("pictures of the widgets: {e}")); false }); self.pics = more.then_some(i + 1); if !more { std::thread::spawn(|| { let _ = std::process::Command::new(data_dir().join("FakeLock.exe")).arg("--home").spawn().map_err(|e| log(&format!("the Home editor did not start: {e}"))); }); } }
@@ -316,7 +357,7 @@ impl App {
     fn set_tools(&mut self) {
         self.figure();
         self.m.duo_at = self.on("duolingo", false).then(|| crate::needs::duo_time(self.style["duoAt"].as_str())); crate::drop::glass_off(!self.on("glass", true)); self.m.x.off = ["teleprompter", "keywipe", "translate", "notes", "breather", "ocr", "stats", "reminders", "uninstall"].into_iter().filter(|k| !self.on(k, true)).collect(); sys::TRANSLATE.store(self.m.x.has("translate"), Relaxed); sys::SCAN.store(self.m.x.has("ocr"), Relaxed);
-        self.m.x.zoom = self.style["pageSize"].as_f64().map_or(crate::tools::PAGE, |n| n as f32 / 100.0).clamp(1.0, 1.7); let room = ((self.geo.mon.right - self.geo.mon.left) as f32 / self.geo.u.max(1.0) - 1.5) / self.m.x.zoom; self.m.x.home = crate::tools::home(&self.style, self.m.cal_on, room);
+        self.m.x.zoom = self.style["pageSize"].as_f64().map_or(crate::tools::PAGE, |n| n as f32 / 100.0).clamp(1.0, 1.7).min(most_zoom(self.geo.mon, self.geo.u)); let room = ((self.geo.mon.right - self.geo.mon.left) as f32 / self.geo.u.max(1.0) - 1.5) / self.m.x.zoom; self.m.x.home = crate::tools::home(&self.style, self.m.cal_on, room);
     }
     fn save_tools(&mut self) {
         self.keep = None; let put = |n: &str, s: String| { let (f, t) = (data_dir().join(n), data_dir().join(format!("{n}.tmp"))); if std::fs::write(&t, s).and_then(|_| std::fs::rename(&t, &f)).is_err() { log(&format!("{n} could not be saved")); } };
@@ -514,7 +555,10 @@ impl App {
     }
 
     // ---- island window ----
-    fn place(&mut self) { unsafe { let (u, m) = (self.geo.u, self.geo.mon); let (w, h) = crate::island::room(&self.m); let (w, h) = (((w * u).ceil() as i32).min(m.right - m.left), (self.geo.top + h * u).ceil() as i32); let r = RECT { left: (m.left + m.right - w) / 2, top: m.top, right: (m.left + m.right + w) / 2, bottom: m.top + h }; if r != self.rect { self.isurf = None; self.rect = r; } let _ = SetWindowPos(self.vis, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE); self.dirty = true; } }
+    /// looks how large the screen is now, how it is scaled and whether there is a menu bar. True: something changed, and the island has its new size
+    fn measure(&mut self) -> bool { let g = geometry(&self.style); if (g.mon, g.u, g.top) == (self.geo.mon, self.geo.u, self.geo.top) { return false; } self.geo = g; self.tell_size(); self.set_tools(); self.place(); true }
+    fn tell_size(&self) { log(&format!("island: {} px high, {} px from the top; screen {}x{} at {} %", self.geo.u, self.geo.top, self.geo.mon.right, self.geo.mon.bottom, (dpi() / 0.96).round())); }
+    fn place(&mut self) { unsafe { let r = window(self.geo.mon, self.geo.u, self.geo.top, crate::island::room(&self.m)); if r != self.rect { self.isurf = None; self.rect = r; } let _ = SetWindowPos(self.vis, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE); self.dirty = true; } }
     fn show_island(&mut self, on: bool) { unsafe { let on = on && self.on("notch", true); let _ = ShowWindow(self.vis, if on { SW_SHOWNOACTIVATE } else { SW_HIDE }); let _ = ShowWindow(self.inp, if on { SW_SHOWNOACTIVATE } else { SW_HIDE }); if !on { self.see = None; self.m.behind = None; self.isurf = None; self.away(); } else { let _ = SetWindowPos(self.vis, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); let _ = SetWindowPos(self.inp, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } self.dirty = true; } }
     /// Windows does not say that the mouse left a window that is hidden: without this the island waits for it for ever
     fn away(&mut self) { self.track = false; self.down = None; self.lifted = None; self.rest = None; self.leave = None; self.i.set_over(false); self.i.hover = None; self.i.held = false; self.m.ear_held = false; self.m.x.held = None; self.m.seek = None; self.m.press = None; self.m.ruler.drag = None; self.m.drag = false; self.m.x.zone = None; self.wheel = 0.0; if self.opened.is_some() && self.opened != Some(View::Enroll) && self.m.x.wipe.end.is_none() { self.opened = None; } self.blur = None; self.last = Instant::now(); }
@@ -532,17 +576,18 @@ impl App {
         if let Some(Some(b)) = &mut self.blur { for (n, (q, rad, a)) in self.i.glass.into_iter().enumerate() { b.set(n, q, rad, a); } }
     }
     /// driver update or GPU switch: make everything again
-    fn lost(&mut self, e: Error) { log(&format!("graphics device lost: {e}")); self.see = None; self.m.behind = None; self.isurf = None; self.lsurf = None; self.glass = None; self.engine = None; if let Ok(g) = Gfx::new() { self.g = g; if self.on("glass", true) { crate::glass::load(&self.g); } self.m.old_art = None; self.m.art = None; self.set_tools(); self.l.wall = None; self.l.blur = None; self.l.art = None; self.l.old = None; self.l.film = None; self.l.avatar = None; for c in &mut self.m.clips { c.small = None; } self.m.icons.clear(); self.m.files.clear(); if self.opened == Some(View::Clips) { self.small_clips(); } if self.opened == Some(View::Tray) { self.open(View::Tray); } if let Some(b) = self.art.clone() { self.event(Ev::Art(Some(b))); } if self.locked { self.lock_images(); } } self.dirty = true; }
+    fn lost(&mut self, e: Error) { log(&format!("graphics: the device is lost: {e}"));
+        // a driver that fails again at once must not keep a core busy
+        thread_local!(static LAST: std::cell::Cell<(f64, u32)> = const { std::cell::Cell::new((-9.0, 0)) }); let (t, n) = LAST.get(); let n = if self.m.now - t < 2.0 { n + 1 } else { 0 }; LAST.set((self.m.now, n)); if n >= 3 { std::thread::sleep(Duration::from_millis(500)); }
+        self.see = None; self.m.behind = None; self.isurf = None; self.lsurf = None; self.glass = None; self.engine = None; if let Ok(g) = Gfx::new() { self.g = g; if self.on("glass", true) { crate::glass::load(&self.g); } self.m.old_art = None; self.m.art = None; self.set_tools(); self.l.wall = None; self.l.blur = None; self.l.art = None; self.l.old = None; self.l.film = None; self.l.avatar = None; for c in &mut self.m.clips { c.small = None; } self.m.icons.clear(); self.m.files.clear(); if self.opened == Some(View::Clips) { self.small_clips(); } if self.opened == Some(View::Tray) { self.open(View::Tray); } if let Some(b) = self.art.clone() { self.event(Ev::Art(Some(b))); } if self.locked { self.lock_images(); } } self.dirty = true; }
     fn input_rect(&mut self) { unsafe {
-        if self.locked || self.full { return; } let u = self.geo.u; let q = self.i.rect((self.rect.right - self.rect.left) as f32 / 2.0, self.top(), u); let mut b = q.y + q.h; let (mut x, mut w) = (q.x, q.w); if self.i.cur.tabs() { let z = crate::island::bar_zoom(&self.m); b += 1.5 * u * z; let k = 5.4 * u * z; if w < k { x -= (k - w) / 2.0; w = k; } }
-        let c = q.x + q.w / 2.0; let (l, k) = self.i.reach(); let (l, k) = ((c - l * u).min(x), (c + k * u).max(x + w)); x = l; w = k - l;
-        let n = RECT { left: self.rect.left + x as i32, top: self.rect.top, right: self.rect.left + (x + w) as i32, bottom: self.rect.top + b as i32 }; // away: only the top 2 lines feel the mouse, and not while it is there: a click on a tab goes through
-        let n = if self.tuck.up.to == 1.0 { let c = (self.rect.left + self.rect.right) / 2; let k = (u * 2.5) as i32; RECT { left: c - k, right: c + k, top: if self.tuck.peek.is_some() { self.rect.top - 9 } else { self.rect.top }, bottom: if self.tuck.peek.is_some() { self.rect.top - 7 } else { self.rect.top + 2 } } } else { n }; let mut o = RECT::default(); let _ = GetWindowRect(self.inp, &mut o); if o != n { let _ = SetWindowPos(self.inp, HWND_TOPMOST, n.left, n.top, n.right - n.left, n.bottom - n.top, SWP_NOACTIVATE); }
+        if self.locked || self.full { return; } let u = self.geo.u; let n = hit(self.rect, self.i.area(&self.m, (self.rect.right - self.rect.left) as f32 / 2.0, self.top(), u)); // away: only the top 2 lines feel the mouse, and not while it is there: a click on a tab goes through
+        let n = if self.tuck.up.to == 1.0 { let c = (self.rect.left + self.rect.right) / 2; let k = (u * 2.5) as i32; RECT { left: c - k, right: c + k, top: if self.tuck.peek.is_some() { self.rect.top - 9 } else { self.rect.top }, bottom: if self.tuck.peek.is_some() { self.rect.top - 7 } else { self.rect.top + 2 } } } else { n }; let mut o = RECT::default(); let _ = GetWindowRect(self.inp, &mut o); self.hit = n; if o != n { let _ = SetWindowPos(self.inp, HWND_TOPMOST, n.left, n.top, n.right - n.left, n.bottom - n.top, SWP_NOACTIVATE); }
     } }
     fn check_full(&mut self) { unsafe {
         let h = GetForegroundWindow(); let mut r = RECT::default(); let m = self.geo.mon; let (mut c, _) = ([0u16; 64], 0); let n = GetClassNameW(h, &mut c); let c = String::from_utf16_lossy(&c[..n as usize]);
         let f = !h.0.is_null() && GetWindowRect(h, &mut r).is_ok() && r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom && !matches!(c.as_str(), "Progman" | "WorkerW") && !c.starts_with("Shell") && !c.starts_with("FakeLock") && IsWindowVisible(h).as_bool() && GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION.0 != WS_CAPTION.0 && !sys::is_desktop(&sys::exe_of(h));
-        if f != self.full { self.full = f; log(if f { "fullscreen app: island paused" } else { "island back" }); if !self.locked { self.show_island(!f); } self.trim = f.then_some(self.m.now + 20.0); }
+        if f != self.full { self.full = f; log(&if f { format!("fullscreen: {} covers the screen, the island waits", sys::exe_of(h)) } else { "fullscreen: over, the island is back".into() }); if !self.locked { self.show_island(!f); } self.trim = f.then_some(self.m.now + 20.0); }
     } }
 
     // ---- lock ----
@@ -645,7 +690,7 @@ impl App {
                 let mine = self.m.x.tr.grab > 0.0 || now < self.slow_until && unsafe { GetForegroundWindow() } == self.inp;
                 if mine && crate::work::copied_from(&self.spot, unsafe { windows::Win32::System::DataExchange::GetClipboardOwner() }.map_or(0, crate::needs::pid)) { self.hush = now + 0.6; let n = self.pick; crate::clip::take(move |w, c| Ev::Picked(n, w, c)); }
                 else if now < self.m.x.ocr_wait && unsafe { windows::Win32::System::DataExchange::IsClipboardFormatAvailable(8).is_ok() } && shot_by(&copier(), unsafe { windows::Win32::System::DataExchange::IsClipboardFormatAvailable(15).is_ok() }, || sys::processes().iter().any(|p| crate::behind::takes_pictures(&p.2))) { self.m.x.ocr_wait = 0.0; self.hush = now + 0.6; crate::clip::take(|w, _| Ev::Shot(w)); } else if now >= self.hush && self.on("clipboard", true) { self.copied() } },
-            WM_SETTINGCHANGE | WM_DISPLAYCHANGE => { let was = (self.geo.mon, self.geo.u); self.geo = geometry(&self.style); if msg == WM_DISPLAYCHANGE || was.1 != self.geo.u { self.place(); } if self.locked && was.0 != self.geo.mon { self.lsurf = None; let m = self.geo.mon; unsafe { let _ = SetWindowPos(self.lockw, HWND_TOPMOST, 0, 0, m.right, m.bottom, SWP_NOACTIVATE); } self.lsurf = Surface::new(&self.g, self.lockw, m.right as u32, m.bottom as u32).ok(); self.lock_images(); self.cover_others(); } else { self.wall_ahead(); } self.dirty = true; }
+            WM_SETTINGCHANGE | WM_DISPLAYCHANGE | WM_DPICHANGED => { let was = self.geo.mon; if !self.measure() && msg != WM_SETTINGCHANGE { self.place(); } if self.locked && was != self.geo.mon { self.lsurf = None; let m = self.geo.mon; unsafe { let _ = SetWindowPos(self.lockw, HWND_TOPMOST, 0, 0, m.right, m.bottom, SWP_NOACTIVATE); } self.lsurf = Surface::new(&self.g, self.lockw, m.right as u32, m.bottom as u32).ok(); self.lock_images(); self.cover_others(); } else { self.wall_ahead(); } self.dirty = true; }
             WM_POWERBROADCAST => if w.0 as u32 == PBT_APMRESUMEAUTOMATIC { log("wake from sleep"); if self.on("lockScreen", true) { self.lock("wake"); } },
             WM_WTSSESSION_CHANGE => if w.0 as u32 == WTS_SESSION_UNLOCK { self.real_done(); self.check_full(); self.show_island(!self.full && !self.locked); },
             WM_ENDSESSION => if w.0 != 0 { self.stop_rec(true); self.save_tools(); self.real_done(); },
@@ -737,6 +782,8 @@ impl App {
         if matches!(&note, Some(Note::Text(_, _, a, _)) if a == crate::lang::tr(NO_FFMPEG)) { return get_ffmpeg(); }
         let v = match (&note, self.pick()) { (Some(Note::Light(_)), _) => match crate::lenovo::light() { Some(l) => { self.m.light = Some(l); View::Keys } None => return }, (Some(Note::Text(_, _, a, _)), _) if a.starts_with("Claude") || a.starts_with("Copilot") => View::Agents, (Some(Note::Hear(..) | Note::Buds(_, _, true)), _) if self.m.buds_mode.is_some() => View::Buds, (None, View::Lock) => return, (None, View::Call | View::CallCard) => View::CallCard, (None, View::Agent) => View::Agents, (None, View::Timer | View::TimerX) => { if self.m.timer_done.is_some() { return self.act(Act::TimerStop, 0.0); } View::TimerX } (None, View::Prog) => View::ProgX, (_, View::Duo) => View::DuoX, (None, View::Glance) if matches!(self.m.glance, Some((crate::glance::Glance::Date | crate::glance::Glance::Next, ..))) => View::Calendar, (None, View::Rec) => return self.record(), _ => self.home() }; self.open(v);
     }
+    /// Settings, at a page or where it was. When it is gone the island says so, instead of a click that does nothing
+    fn open_settings(&mut self, page: &str) { let f = data_dir().join("FakeLock.exe"); if let Err(e) = std::process::Command::new(&f).args((!page.is_empty()).then_some(page)).spawn() { log(&format!("settings: {} did not start: {e}", f.display())); self.note(Note::Text(0xE783, RED, crate::lang::tr("Settings did not open").into(), crate::lang::tr("Install PlayIsland again").into()), 5.0); } }
     fn act(&mut self, a: Act, _: f32) {
         self.dirty = true; let now = self.m.now;
         match a {
@@ -791,7 +838,7 @@ impl App {
             Act::CareOn(i) => { let c = &mut self.m.x.care; c.on[i] = !c.on[i]; c.last[i] = now; self.keep = Some(now); } Act::Stat(i) => { self.m.x.swap(i); self.keep = Some(now); }
             Act::Ruler => {} Act::Ball(k) => { self.m.pinned = Some(k); self.i.slide = -1.0; self.m.fold = Some(now + 0.26); self.opened = None; }
             Act::Awake => { self.m.awake = if self.m.awake.is_some() { None } else { Some(now) }; unsafe { SetThreadExecutionState(if self.m.awake.is_some() { ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED } else { ES_CONTINUOUS }); } }
-            Act::Record => self.record(), Act::Lock => { self.opened = None; self.lock("button") } Act::Settings => open(&data_dir().join("FakeLock.exe").to_string_lossy()),
+            Act::Record => self.record(), Act::Lock => { self.opened = None; self.lock("button") } Act::Settings => self.open_settings(""),
             Act::Ear(n) => if let Some(b) = &self.m.buds_mode { if let Some(k) = crate::ears::order(&b.0).get(n as usize).filter(|k| **k != b.1) { crate::buds::set(&b.0, *k); } }
             Act::KbLight(t) => if let Some(l) = &mut self.m.light { let b = (t.clamp(0.0, 1.0) * 9.0).round() as u8; if b != l.1 { l.1 = b; crate::lenovo::set_light(b); } }
             Act::TrayOpen(i) => if let Some(f) = self.m.tray.iter().rev().nth(i) { open(&f.to_string_lossy()) },

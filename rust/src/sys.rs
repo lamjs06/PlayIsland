@@ -455,11 +455,13 @@ pub fn covered(x: i32, y: i32) -> bool { unsafe {
 pub fn bar_over(h: HWND, mon: RECT) -> bool { unsafe {
     let mut h = GetWindow(h, GW_HWNDPREV).unwrap_or_default(); let mut n = 0;
     while !h.0.is_null() && n < 500 { n += 1;
-        let mut r = RECT::default(); if IsWindowVisible(h).as_bool() && GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT.0 == 0 && GetWindowRect(h, &mut r).is_ok() && is_bar(r, mon) && is_desktop(&exe_of(h)) { return true; }
+        let mut r = RECT::default(); if IsWindowVisible(h).as_bool() && GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT.0 == 0 && GetWindowRect(h, &mut r).is_ok() && is_bar(r, mon) && !cloaked(h) { return true; }
         h = GetWindow(h, GW_HWNDPREV).unwrap_or_default();
     }
     false
 } }
+/// Windows keeps it, but does not show it
+fn cloaked(h: HWND) -> bool { let mut c = 0u32; unsafe { let _ = windows::Win32::Graphics::Dwm::DwmGetWindowAttribute(h, windows::Win32::Graphics::Dwm::DWMWA_CLOAKED, &mut c as *mut _ as _, 4); } c != 0 }
 /// low, at the top edge, and at least half as wide as the screen: not a menu, not a window
 fn is_bar(r: RECT, mon: RECT) -> bool { let (w, h) = (r.right - r.left, r.bottom - r.top); r.top == mon.top && r.left < mon.right && r.right > mon.left && h > 0 && h * 10 < mon.bottom - mon.top && w * 2 >= mon.right - mon.left }
 #[test] fn knows_a_bar() { let q = |left, top, right, bottom| RECT { left, top, right, bottom }; let m = q(0, 0, 1920, 1080); assert!(is_bar(q(0, 0, 1920, 38), m)); for no in [q(0, 0, 1920, 1080), q(100, 38, 500, 400), q(1901, 0, 1920, 19), q(0, 1040, 1920, 1080)] { assert!(!is_bar(no, m)); } }
