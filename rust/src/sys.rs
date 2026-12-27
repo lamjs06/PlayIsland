@@ -123,6 +123,19 @@ pub fn get_volume() -> Option<(f32, bool)> { unsafe { let e: IMMDeviceEnumerator
 pub fn set_volume(x: f32) { unsafe { if let Ok(e) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) { if let Ok(v) = endpoint(&e, eRender) { let _ = v.SetMasterVolumeLevelScalar(x.clamp(0.0, 1.0), std::ptr::null()); } } } }
 
 // ---- camera and microphone in use (also tells when a call is active) ----
+/// Windows never writes an end for an app that crashed. Its entry counts only while a program of that name runs that began before it.
+/// A program that cannot be asked (None) counts: better one dot too many than a hidden camera. Store apps have no path here and always count
+fn still(name: &str, start: u64, all: &[(String, Option<u64>)]) -> bool {
+    let Some((_, exe)) = name.rsplit_once('#') else { return true };
+    all.iter().any(|(n, born)| n.eq_ignore_ascii_case(exe) && born.map_or(true, |b| b <= start))
+}
+fn births() -> Vec<(String, Option<u64>)> { processes().into_iter().map(|(pid, _, n)| (n, unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok().map(|h| { let b = crate::remove::born(h); let _ = CloseHandle(h); b }) })).collect() }
+#[test]
+fn a_crashed_app_gives_no_dot() {
+    let all = vec![("Discord.exe".to_string(), Some(200)), ("svchost.exe".to_string(), None)];
+    assert!(still("C:#Apps#discord.exe", 300, &all)); assert!(!still("C:#Apps#Discord.exe", 100, &all), "opened again after the crash");
+    assert!(!still("C:#Apps#obs64.exe", 300, &all)); assert!(still("C:#Windows#svchost.exe", 1, &all)); assert!(still("MSTeams_8wekyb3d8bbwe", 1, &all));
+}
 fn in_use(cap: &str) -> Vec<String> {
     let base = format!("Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\{cap}"); let mut out = vec![];
     let boot = unsafe { let t = windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime(); ((t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64).saturating_sub(windows::Win32::System::SystemInformation::GetTickCount64() * 10_000) };
@@ -133,11 +146,11 @@ fn in_use(cap: &str) -> Vec<String> {
             let name = String::from_utf16_lossy(&n[..l as usize]); let (mut v, mut z) = (1u64, 8u32);
             let on = RegGetValueW(k, &HSTRING::from(&name), w!("LastUsedTimeStop"), RRF_RT_REG_QWORD, None, Some(&mut v as *mut u64 as _), Some(&mut z)).is_ok() && v == 0; if !on { continue; }
             // an app that crashed never gets an end; one that began before Windows started is over
-            let (mut v, mut z) = (0u64, 8u32); let _ = RegGetValueW(k, &HSTRING::from(&name), w!("LastUsedTimeStart"), RRF_RT_REG_QWORD, None, Some(&mut v as *mut u64 as _), Some(&mut z)); if v >= boot { out.push(name); }
+            let (mut v, mut z) = (0u64, 8u32); let _ = RegGetValueW(k, &HSTRING::from(&name), w!("LastUsedTimeStart"), RRF_RT_REG_QWORD, None, Some(&mut v as *mut u64 as _), Some(&mut z)); if v >= boot { out.push((name, v)); }
         }
         let _ = RegCloseKey(k);
     } }
-    out
+    if out.is_empty() { return vec![]; } let all = births(); out.into_iter().filter(|(n, v)| still(n, *v, &all)).map(|x| x.0).collect()
 }
 // Windows 11 26H2 no longer writes the use of the camera and microphone to the registry, so both are also asked where they run
 /// the programs that record from a microphone now. An app that shows itself in WebView2 (WhatsApp) records in a child process, so the parents count too
@@ -184,9 +197,9 @@ pub fn privacy() {
         loop {
             // armed before reading, so no change is missed
             if reg && !armed { armed = RegNotifyChangeKeyValue(k, true, REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_CHANGE_NAME, wake, true).is_ok(); }
-            let mut m = in_use("microphone"); if let Some(e) = &e { m.extend(mics(e)); } let c = !cams.lock().unwrap().is_empty() || !in_use("webcam").is_empty(); let films = || !in_use("graphicsCaptureProgrammatic").is_empty() || !in_use("graphicsCaptureWithoutBorder").is_empty();
+            let mut m = in_use("microphone"); if let Some(e) = &e { m.extend(mics(e)); } let c = !cams.lock().unwrap().is_empty() || !in_use("webcam").is_empty(); let films = || { let mut f = in_use("graphicsCaptureProgrammatic"); f.extend(in_use("graphicsCaptureWithoutBorder")); f };
             // a screenshot is over at once and gets no dot
-            let screen = films() && (last.2 || { std::thread::sleep(Duration::from_millis(1200)); films() }); let now = (c, !m.is_empty(), screen, !in_use("location").is_empty(), call_app(&m));
+            let mut f = films(); if !f.is_empty() && !last.2 { std::thread::sleep(Duration::from_millis(1200)); f = films(); if !f.is_empty() { log(&format!("screen recorded by {}", f.join(", "))); } } let screen = !f.is_empty(); let now = (c, !m.is_empty(), screen, !in_use("location").is_empty(), call_app(&m));
             if now != last { last = now.clone(); send(Ev::Privacy { cam: now.0, mic: now.1, screen: now.2, place: now.3, call: now.4 }); }
             // the microphone has no message for this, so it is looked at every 2 s
             if WaitForSingleObject(wake, 2000) == WAIT_OBJECT_0 { armed = false; std::thread::sleep(Duration::from_millis(250)); }

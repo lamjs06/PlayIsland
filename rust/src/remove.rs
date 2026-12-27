@@ -146,7 +146,7 @@ fn command(s: &str) -> Option<(String, String)> {
 fn target(p: &Path) -> Option<PathBuf> { unsafe { let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?; l.cast::<IPersistFile>().ok()?.Load(&HSTRING::from(p), STGM_READ).ok()?; let mut b = [0u16; 1024]; l.GetPath(&mut b, std::ptr::null_mut(), 0).ok()?; let n = b.iter().position(|c| *c == 0)?; (n > 0).then(|| String::from_utf16_lossy(&b[..n]).into()) } }
 
 // ---- what runs ----
-unsafe fn born(h: HANDLE) -> u64 { let mut t = [FILETIME::default(); 4]; let [a, b, c, d] = &mut t; if GetProcessTimes(h, a, b, c, d).is_err() { return 0; } (a.dwHighDateTime as u64) << 32 | a.dwLowDateTime as u64 }
+pub(crate) unsafe fn born(h: HANDLE) -> u64 { let mut t = [FILETIME::default(); 4]; let [a, b, c, d] = &mut t; if GetProcessTimes(h, a, b, c, d).is_err() { return 0; } (a.dwHighDateTime as u64) << 32 | a.dwLowDateTime as u64 }
 unsafe fn image(h: HANDLE) -> Option<PathBuf> { let mut b = [0u16; 1024]; let mut n = 1024; QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(b.as_mut_ptr()), &mut n).ok()?; Some(String::from_utf16_lossy(&b[..n as usize]).into()) }
 /// shortcut: only so many files are asked who holds them, for Windows gets slow with more. One beyond that is not named before, the delete then stops with "Something still uses it"; raise it if that happens often
 const FILES: usize = 800;
