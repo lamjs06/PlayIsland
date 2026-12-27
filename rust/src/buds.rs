@@ -137,26 +137,26 @@ impl Link {
 pub fn set(name: &str, mode: u8) {
     let name = name.to_string();
     small_thread("buds set", move || {
-        if let Some(o) = OPEN.lock().unwrap().iter_mut().find(|o| o.name == name) { o.want = Some(mode); if let Some(m) = o.link.ask(mode) { put(o.sock, &m); } }
+        if let Some(o) = OPEN.hold().iter_mut().find(|o| o.name == name) { o.want = Some(mode); if let Some(m) = o.link.ask(mode) { put(o.sock, &m); } }
         std::thread::sleep(std::time::Duration::from_millis(1500));
-        let no = OPEN.lock().unwrap().iter().any(|o| o.name == name && o.want == Some(mode) && o.now != Some(mode)); if no { log(&format!("buds: mode {mode} was not taken")); send(Ev::Hear(name, Heard::No)); }
+        let no = OPEN.hold().iter().any(|o| o.name == name && o.want == Some(mode) && o.now != Some(mode)); if no { log(&format!("buds: mode {mode} was not taken")); send(Ev::Hear(name, Heard::No)); }
     });
 }
 /// looks the batteries up again
-pub fn battery(name: &str) { let name = name.to_string(); small_thread("buds battery", move || if let Some(o) = OPEN.lock().unwrap().iter_mut().find(|o| o.name == name) { let m = o.link.poll(); put(o.sock, &m); }); }
+pub fn battery(name: &str) { let name = name.to_string(); small_thread("buds battery", move || if let Some(o) = OPEN.hold().iter_mut().find(|o| o.name == name) { let m = o.link.poll(); put(o.sock, &m); }); }
 /// opens the channel and calls `f` for each message until it closes; Err when it does not open
 fn listen(addr: u64, name: &str, kind: Kind, service: GUID, mut f: impl FnMut(Said)) -> std::result::Result<(), WSA_ERROR> {
     unsafe {
         let mut w = WSADATA::default(); WSAStartup(0x202, &mut w); let s = socket(BTH as i32, SOCK_STREAM, 3).map_err(|_| WSAGetLastError())?;
         let a = SOCKADDR_BTH { addressFamily: BTH, btAddr: addr, serviceClassId: service, port: 0 };
         if connect(s, &a as *const _ as *const SOCKADDR, std::mem::size_of_val(&a) as i32) != 0 { let e = WSAGetLastError(); closesocket(s); return Err(e); }
-        let mut link = Link::new(kind); put(s.0, &link.hello()); OPEN.lock().unwrap().push(Open { name: name.into(), sock: s.0, link, now: None, want: None }); log(&format!("buds: {kind:?} channel open"));
+        let mut link = Link::new(kind); put(s.0, &link.hello()); OPEN.hold().push(Open { name: name.into(), sock: s.0, link, now: None, want: None }); log(&format!("buds: {kind:?} channel open"));
         let (mut b, mut t) = (vec![], [0u8; 1024]);
         loop {
             let n = recv(s, &mut t, SEND_RECV_FLAGS(0)); if n <= 0 { break; } b.extend_from_slice(&t[..n as usize]);
-            let said = { let mut o = OPEN.lock().unwrap(); let Some(o) = o.iter_mut().find(|o| o.sock == s.0) else { break }; let (said, back) = o.link.feed(&mut b); put(s.0, &back); for x in &said { if let Said::Mode(m) = x { o.now = Some(*m); } } said }; said.into_iter().for_each(&mut f);
+            let said = { let mut o = OPEN.hold(); let Some(o) = o.iter_mut().find(|o| o.sock == s.0) else { break }; let (said, back) = o.link.feed(&mut b); put(s.0, &back); for x in &said { if let Said::Mode(m) = x { o.now = Some(*m); } } said }; said.into_iter().for_each(&mut f);
         }
-        OPEN.lock().unwrap().retain(|o| o.sock != s.0); closesocket(s); Ok(())
+        OPEN.hold().retain(|o| o.sock != s.0); closesocket(s); Ok(())
     }
 }
 /// the channel to open. Soundcore: each model has its own, all with the same beginning; older ones use the serial port
@@ -164,27 +164,27 @@ fn service(d: &BluetoothDevice, kind: Kind) -> GUID {
     let own = 0x0cf12d31_fac3_4553_bd80_d6832e700000u128;
     match kind {
         Kind::Samsung => GUID::from_u128(0x2e73a4ad_332d_41fc_90e2_16bef06523f2), Kind::Redmi => GUID::from_u128(0x0000fd2d_0000_1000_8000_00805f9b34fb),
-        Kind::Soundcore => d.GetRfcommServicesAsync().and_then(|s| s.get()).and_then(|s| s.Services()).ok().and_then(|l| l.into_iter().filter_map(|s| s.ServiceId().and_then(|i| i.Uuid()).ok()).find(|g| g.to_u128() >> 20 == own >> 20)).unwrap_or(GUID::from_u128(0x00001101_0000_1000_8000_00805f9b34fb)),
+        Kind::Soundcore => soon(d.GetRfcommServicesAsync()).and_then(|s| s.Services()).ok().and_then(|l| l.into_iter().filter_map(|s| s.ServiceId().and_then(|i| i.Uuid()).ok()).find(|g| g.to_u128() >> 20 == own >> 20)).unwrap_or(GUID::from_u128(0x00001101_0000_1000_8000_00805f9b34fb)),
     }
 }
 /// follows these buds until they disconnect; blocks its thread. `name` is what the island calls them
 pub fn follow(id: &str, name: &str) {
     static BUSY: Mutex<Vec<u64>> = Mutex::new(vec![]); let Some(kind) = kind(name) else { return };
-    let Ok(d) = BluetoothDevice::FromIdAsync(&HSTRING::from(id)).and_then(|d| d.get()) else { return }; let Ok(addr) = d.BluetoothAddress() else { return };
-    { let mut b = BUSY.lock().unwrap(); if b.contains(&addr) { return; } b.push(addr); }
+    let Ok(d) = soon(BluetoothDevice::FromIdAsync(&HSTRING::from(id))) else { return }; let Ok(addr) = d.BluetoothAddress() else { return };
+    { let mut b = BUSY.hold(); if b.contains(&addr) { return; } b.push(addr); }
     let mut tries = 0;
     // only while they are connected: opening the channel of absent buds would pull them off the phone
     while tries < 10 && d.ConnectionStatus().map_or(false, |s| s == BluetoothConnectionStatus::Connected) {
         let mut first = true;
         match listen(addr, name, kind, service(&d, kind), |s| match s { Said::Mode(m) => { tries = 0; if first { log(&format!("buds: mode {m}")); } send(Ev::Hear(name.into(), Heard::Mode(m, std::mem::take(&mut first)))); } Said::Power(p) => send(Ev::Hear(name.into(), Heard::Power(p))), Said::Step(s) => log(&format!("buds: {s}")) }) {
             // the island may have shown these in place of others that are still here
-            Ok(()) => { send(Ev::Hear(name.into(), Heard::Gone)); for o in OPEN.lock().unwrap().iter() { if let Some(m) = o.now { send(Ev::Hear(o.name.clone(), Heard::Mode(m, true))); } } }
+            Ok(()) => { send(Ev::Hear(name.into(), Heard::Gone)); for o in OPEN.hold().iter() { if let Some(m) = o.now { send(Ev::Hear(o.name.clone(), Heard::Mode(m, true))); } } }
             // 10048: the app of the maker has the channel. Anything else, again and again: they do not have this channel
             Err(e) => { if tries == 0 { log(&format!("buds: no sound mode, error {}", e.0)); } if e != WSAEADDRINUSE && tries >= 2 { break; } }
         }
         tries += 1; std::thread::sleep(std::time::Duration::from_secs(3));
     }
-    BUSY.lock().unwrap().retain(|a| *a != addr);
+    BUSY.hold().retain(|a| *a != addr);
 }
 #[cfg(test)]
 mod tests {

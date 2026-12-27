@@ -104,7 +104,7 @@ impl IMMNotificationClient_Impl for DevCb_Impl {
     fn OnDeviceStateChanged(&self, _: &PCWSTR, _: DEVICE_STATE) -> Result<()> { Ok(()) }
     fn OnDeviceAdded(&self, _: &PCWSTR) -> Result<()> { Ok(()) }
     fn OnDeviceRemoved(&self, _: &PCWSTR) -> Result<()> { Ok(()) }
-    fn OnDefaultDeviceChanged(&self, _: EDataFlow, r: ERole, _: &PCWSTR) -> Result<()> { if r == eConsole { let _ = self.0.lock().unwrap().send(()); } Ok(()) }
+    fn OnDefaultDeviceChanged(&self, _: EDataFlow, r: ERole, _: &PCWSTR) -> Result<()> { if r == eConsole { let _ = self.0.hold().send(()); } Ok(()) }
     fn OnPropertyValueChanged(&self, _: &PCWSTR, _: &windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY) -> Result<()> { Ok(()) }
 }
 unsafe fn endpoint(e: &IMMDeviceEnumerator, f: EDataFlow) -> Result<IAudioEndpointVolume> { e.GetDefaultAudioEndpoint(f, eConsole)?.Activate(CLSCTX_ALL, None) }
@@ -177,7 +177,7 @@ pub(crate) fn processes() -> Vec<(u32, u32, String)> { unsafe {
 struct CamCb(std::sync::Arc<std::sync::Mutex<Vec<String>>>, isize);
 impl windows::Win32::Media::MediaFoundation::IMFSensorActivitiesReportCallback_Impl for CamCb_Impl {
     fn OnActivitiesReport(&self, r: Option<&windows::Win32::Media::MediaFoundation::IMFSensorActivitiesReport>) -> Result<()> { unsafe {
-        let Some(r) = r else { return Ok(()) }; let mut on = self.0.lock().unwrap();
+        let Some(r) = r else { return Ok(()) }; let mut on = self.0.hold();
         for i in 0..r.GetCount()? {
             let s = r.GetActivityReport(i)?; let mut b = [0u16; 512]; let mut n = 0; s.GetSymbolicLink(&mut b, &mut n)?; let id = String::from_utf16_lossy(&b[..(n as usize).min(512)]);
             on.retain(|x| *x != id); if (0..s.GetProcessCount()?).any(|j| s.GetProcessActivity(j).and_then(|a| a.GetStreamingState()).map_or(false, |b| b.as_bool())) { on.push(id); }
@@ -197,7 +197,7 @@ pub fn privacy() {
         loop {
             // armed before reading, so no change is missed
             if reg && !armed { armed = RegNotifyChangeKeyValue(k, true, REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_CHANGE_NAME, wake, true).is_ok(); }
-            let mut m = in_use("microphone"); if let Some(e) = &e { m.extend(mics(e)); } let c = !cams.lock().unwrap().is_empty() || !in_use("webcam").is_empty(); let films = || { let mut f = in_use("graphicsCaptureProgrammatic"); f.extend(in_use("graphicsCaptureWithoutBorder")); f };
+            let mut m = in_use("microphone"); if let Some(e) = &e { m.extend(mics(e)); } let c = !cams.hold().is_empty() || !in_use("webcam").is_empty(); let films = || { let mut f = in_use("graphicsCaptureProgrammatic"); f.extend(in_use("graphicsCaptureWithoutBorder")); f };
             // a screenshot is over at once and gets no dot
             let mut f = films(); if !f.is_empty() && !last.2 { std::thread::sleep(Duration::from_millis(1200)); f = films(); if !f.is_empty() { log(&format!("screen recorded by {}", f.join(", "))); } } let screen = !f.is_empty(); let now = (c, !m.is_empty(), screen, !in_use("location").is_empty(), call_app(&m));
             if now != last { last = now.clone(); send(Ev::Privacy { cam: now.0, mic: now.1, screen: now.2, place: now.3, call: now.4 }); }
@@ -213,7 +213,7 @@ mod in_use_now {
     #[test] #[ignore] fn show() { unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED); let _ = windows::Win32::Media::MediaFoundation::MFStartup(windows::Win32::Media::MediaFoundation::MF_VERSION, windows::Win32::Media::MediaFoundation::MFSTARTUP_LITE); let e: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).unwrap(); let wake = CreateEventW(None, false, false, None).unwrap(); let cams = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
         let cb: windows::Win32::Media::MediaFoundation::IMFSensorActivitiesReportCallback = CamCb(cams.clone(), wake.0 as isize).into(); let w = windows::Win32::Media::MediaFoundation::MFCreateSensorActivityMonitor(&cb).unwrap(); w.Start().unwrap();
-        for _ in 0..8 { let t = std::time::Instant::now(); let m = mics(&e); println!("mic {m:?} ({} us) cam {:?}", t.elapsed().as_micros(), cams.lock().unwrap()); std::thread::sleep(Duration::from_millis(1000)); } let _ = w.Stop();
+        for _ in 0..8 { let t = std::time::Instant::now(); let m = mics(&e); println!("mic {m:?} ({} us) cam {:?}", t.elapsed().as_micros(), cams.hold()); std::thread::sleep(Duration::from_millis(1000)); } let _ = w.Stop();
     } }
 }
 
@@ -224,7 +224,7 @@ pub fn ringing(app: &str, t: &[String]) -> Option<String> {
     if !is || all.contains("missed") || !["incoming", "is calling", "voice call", "video call", "started a call"].iter().any(|k| all.contains(k)) { return None; }
     t.iter().find(|s| !s.to_lowercase().contains("call")).or(t.first()).cloned()
 }
-fn read_stream(l: &windows::Storage::Streams::RandomAccessStreamReference) -> Result<Vec<u8>> { let s = l.OpenReadAsync()?.get()?; let n = s.Size()? as u32; let r = windows::Storage::Streams::DataReader::CreateDataReader(&s)?; r.LoadAsync(n)?.get()?; let mut v = vec![0u8; n as usize]; r.ReadBytes(&mut v)?; Ok(v) }
+fn read_stream(l: &windows::Storage::Streams::RandomAccessStreamReference) -> Result<Vec<u8>> { let s = soon(l.OpenReadAsync())?; let n = s.Size()?.min(20 << 20) as u32; let r = windows::Storage::Streams::DataReader::CreateDataReader(&s)?; soon(r.LoadAsync(n))?; let mut v = vec![0u8; n as usize]; r.ReadBytes(&mut v)?; Ok(v) }
 /// the tick of the timer ruler. Six players, so fast ticks overlap instead of cutting each other off
 pub fn tick() {
     use windows::Win32::Media::Audio::*; static T: std::sync::OnceLock<Option<std::sync::mpsc::SyncSender<()>>> = std::sync::OnceLock::new();
@@ -246,7 +246,7 @@ unsafe trait IPolicyConfig: IUnknown { fn a(&self) -> HRESULT; fn b(&self) -> HR
 pub fn speakers() -> Vec<(String, String, bool)> { (|| -> Result<Vec<(String, String, bool)>> { unsafe {
     let e: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?; let id = |d: &IMMDevice| -> Result<String> { let p = d.GetId()?; let s = p.to_string().unwrap_or_default(); CoTaskMemFree(Some(p.0 as _)); Ok(s) };
     let now = e.GetDefaultAudioEndpoint(eRender, eMultimedia).and_then(|d| id(&d)).unwrap_or_default(); let all = e.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?; let mut v = vec![];
-    for i in 0..all.GetCount()? { let d = all.Item(i)?; let k = id(&d)?; let n = d.OpenPropertyStore(STGM_READ)?.GetValue(&windows::Win32::Devices::Properties::DEVPKEY_Device_FriendlyName as *const _ as *const _)?.to_string(); let on = k == now; v.push((n, k, on)); } Ok(v)
+    for i in 0..all.GetCount()? { let Ok(d) = all.Item(i) else { continue }; let Ok(k) = id(&d) else { continue }; let Ok(n) = d.OpenPropertyStore(STGM_READ).and_then(|p| p.GetValue(&windows::Win32::Devices::Properties::DEVPKEY_Device_FriendlyName as *const _ as *const _)) else { continue }; let n = n.to_string(); let on = k == now; v.push((n, k, on)); } Ok(v)
 } })().unwrap_or_default() }
 pub fn use_speaker(id: &str) -> bool { unsafe { let r = CoCreateInstance::<_, IPolicyConfig>(&GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9), None, CLSCTX_ALL).and_then(|p| { let id = HSTRING::from(id); for role in 0..3 { p.set_default(PCWSTR(id.as_ptr()), role).ok()?; } Ok(()) }); log(&format!("speaker changed: {}", r.is_ok())); r.is_ok() } }
 /// the coloured icon from the Start menu, as an HBITMAP the receiver must delete; 0 = none
@@ -259,7 +259,7 @@ pub fn toasts() {
         let Ok(l) = UserNotificationListener::Current() else { return }; if l.GetAccessStatus().map_or(true, |s| s != UserNotificationListenerAccessStatus::Allowed) { log("notifications: Windows has not allowed access"); }
         let mut seen: Option<Vec<u32>> = None;
         let mut look = move || -> Result<()> {
-            let v: Vec<UserNotification> = l.GetNotificationsAsync(NotificationKinds::Toast)?.get()?.into_iter().collect(); let ids: Vec<u32> = v.iter().filter_map(|n| n.Id().ok()).collect();
+            let v: Vec<UserNotification> = soon(l.GetNotificationsAsync(NotificationKinds::Toast))?.into_iter().collect(); let ids: Vec<u32> = v.iter().filter_map(|n| n.Id().ok()).collect();
             if let Some(old) = &seen { for n in v.iter().filter(|n| n.Id().map_or(false, |i| !old.contains(&i))) {
                 let Ok(app) = n.AppInfo().and_then(|a| a.DisplayInfo()).and_then(|d| d.DisplayName()) else { continue }; let app = app.to_string();
                 let t: Vec<String> = n.Notification().and_then(|n| n.Visual()).and_then(|v| v.GetBinding(&KnownNotificationBindings::ToastGeneric()?)).and_then(|b| b.GetTextElements()).map(|e| e.into_iter().filter_map(|x| x.Text().ok()).map(|s| s.to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default();
@@ -276,10 +276,10 @@ pub fn toasts() {
 // ---- Bluetooth ----
 fn is_buds(n: &str) -> bool { ["Bud", "Pod", "Head", "Ear", "WH-", "WF-"].iter().any(|k| n.contains(k)) || crate::buds::kind(n).is_some() }
 /// phones come and go all day, and Quick Share connects them too: no message for them
-fn is_phone(id: &str) -> bool { use windows::Devices::Bluetooth::*; BluetoothDevice::FromIdAsync(&HSTRING::from(id)).and_then(|d| d.get()).and_then(|d| d.ClassOfDevice()).and_then(|c| c.MajorClass()).map_or(false, |c| c == BluetoothMajorClass::Phone) }
+fn is_phone(id: &str) -> bool { use windows::Devices::Bluetooth::*; soon(BluetoothDevice::FromIdAsync(&HSTRING::from(id))).and_then(|d| d.ClassOfDevice()).and_then(|c| c.MajorClass()).map_or(false, |c| c == BluetoothMajorClass::Phone) }
 fn bt_battery(name: &str) -> Option<u8> {
     let s = "(Get-PnpDevice -FriendlyName $env:FL_BT -EA 0 | % { (Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName '{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2' -EA 0).Data } | ? { $_ -gt 0 } | measure -Minimum).Minimum";
-    let o = hidden(std::process::Command::new("powershell.exe").args(["-NoProfile", "-Command", s]).env("FL_BT", name)).output().ok()?; String::from_utf8_lossy(&o.stdout).trim().parse().ok()
+    run_for(std::process::Command::new("powershell.exe").args(["-NoProfile", "-Command", s]).env("FL_BT", name), 20).ok()?.out.trim().parse().ok()
 }
 pub fn bluetooth() {
     use windows::Devices::{Bluetooth::*, Enumeration::*};
@@ -288,10 +288,10 @@ pub fn bluetooth() {
         let r = (|| -> Result<()> {
             let w = DeviceInformation::CreateWatcherAqsFilter(&BluetoothDevice::GetDeviceSelectorFromConnectionStatus(BluetoothConnectionStatus::Connected)?)?;
             static READY: AtomicBool = AtomicBool::new(false); static NAMES: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(vec![]);
-            w.Added(&TypedEventHandler::new(|_, d: &Option<DeviceInformation>| { if let Some(d) = d { let (id, n) = (d.Id()?.to_string(), d.Name()?.to_string()); if !is_buds(&n) && is_phone(&id) { return Ok(()); } NAMES.lock().unwrap().push((id.clone(), n.clone()));
+            w.Added(&TypedEventHandler::new(|_, d: &Option<DeviceInformation>| { if let Some(d) = d { let (id, n) = (d.Id()?.to_string(), d.Name()?.to_string()); if !is_buds(&n) && is_phone(&id) { return Ok(()); } NAMES.hold().push((id.clone(), n.clone()));
                 let short = n.rsplit("'s ").next().unwrap_or(&n).to_string(); if crate::buds::kind(&n).is_some() { let s = short.clone(); small_thread("buds mode", move || crate::buds::follow(&id, &s)); }
                 if READY.load(Relaxed) { if is_buds(&n) { small_thread("buds", move || { note(Note::Buds(short.clone(), None, true)); if let Some(b) = bt_battery(&n) { note(Note::Buds(short, Some(b), true)); } }) } else { text(0xE702, BLUE, &short, "Connected", 2.5) } } } Ok(()) }))?;
-            w.Removed(&TypedEventHandler::new(|_, d: &Option<DeviceInformationUpdate>| { if let Some(d) = d { let id = d.Id()?.to_string(); let mut n = NAMES.lock().unwrap(); if let Some(i) = n.iter().position(|x| x.0 == id) { let x = n.remove(i).1; let short = x.rsplit("'s ").next().unwrap_or(&x); if is_buds(&x) { note(Note::Buds(short.into(), None, false)) } else { text(0xE702, GREY, short, "Disconnected", 2.5) } } } Ok(()) }))?;
+            w.Removed(&TypedEventHandler::new(|_, d: &Option<DeviceInformationUpdate>| { if let Some(d) = d { let id = d.Id()?.to_string(); let mut n = NAMES.hold(); if let Some(i) = n.iter().position(|x| x.0 == id) { let x = n.remove(i).1; let short = x.rsplit("'s ").next().unwrap_or(&x); if is_buds(&x) { note(Note::Buds(short.into(), None, false)) } else { text(0xE702, GREY, short, "Disconnected", 2.5) } } } Ok(()) }))?;
             w.Updated(&TypedEventHandler::new(|_, _| Ok(())))?;   // without this handler Removed is never raised
             w.EnumerationCompleted(&TypedEventHandler::new(|_, _| { READY.store(true, Relaxed); Ok(()) }))?; w.Start()?; loop { std::thread::park(); }
         })(); if let Err(e) = r { log(&format!("bluetooth: {e}")); }
@@ -514,7 +514,7 @@ fn internet(told: Told, web: bool, wifi: bool, left: bool) -> (Told, Option<bool
 pub fn network() {
     small_thread("network", || {
         unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); } let (t, r) = std::sync::mpsc::channel::<()>(); let t = std::sync::Mutex::new(t); let mut last = net_state(); let mut told = if last.2 { Told::Fine } else { Told::Off };
-        let _ = windows::Networking::Connectivity::NetworkInformation::NetworkStatusChanged(&windows::Networking::Connectivity::NetworkStatusChangedEventHandler::new(move |_| { let _ = t.lock().unwrap().send(()); Ok(()) }));
+        let _ = windows::Networking::Connectivity::NetworkInformation::NetworkStatusChanged(&windows::Networking::Connectivity::NetworkStatusChangedEventHandler::new(move |_| { let _ = t.hold().send(()); Ok(()) }));
         while r.recv().is_ok() {
             std::thread::sleep(Duration::from_millis(1500)); while r.try_recv().is_ok() {} let mut now = net_state(); let left = last.0.is_some() && now.0.is_none();
             if now.1 != last.1 { note(Note::Net(true, now.1, String::new())) } else if now.0 != last.0 { note(Note::Net(false, now.0.is_some(), now.0.clone().unwrap_or_default())) }
@@ -563,7 +563,7 @@ mod tests {
 /// the Windows sign-in screen shows the same wallpaper, so sign-in runs into the fake lock without a change of picture
 pub fn sign_in_picture(p: std::path::PathBuf) {
     small_thread("signin", move || { unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
-        let r = (|| -> Result<()> { let f = windows::Storage::StorageFile::GetFileFromPathAsync(&HSTRING::from(p.as_path()))?.get()?; windows::System::UserProfile::LockScreen::SetImageFileAsync(&f)?.get() })();
+        let r = (|| -> Result<()> { let f = soon(windows::Storage::StorageFile::GetFileFromPathAsync(&HSTRING::from(p.as_path())))?; soon(windows::System::UserProfile::LockScreen::SetImageFileAsync(&f)) })();
         log(&match r { Ok(()) => "sign-in picture set".to_string(), Err(e) => format!("sign-in picture: {e}") }); });
 }
 

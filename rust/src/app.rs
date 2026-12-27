@@ -206,6 +206,8 @@ impl App {
     fn glancing(&self) -> bool { self.i.cur == View::Glance && !self.locked && !self.full && self.tuck.up.to == 0.0 }
     fn deadlines(&mut self, now: f64) {
         if !self.on("glance", true) { if self.m.glance.take().is_some() { self.dirty = true; } } else { let late = self.glancing() && self.m.glance.map_or(false, |g| now >= g.2 + crate::glance::STAY); if self.m.next_glance(late, (now * 1000.0) as usize / 7) { self.dirty = true; } }
+        // ffmpeg can end by itself: another screen mode, a full disk, the sign-in screen. The timer must not run on without it
+        if self.rec.as_mut().map_or(false, |r| matches!(r.0.try_wait(), Ok(Some(_)))) { log("recording: ffmpeg ended by itself"); self.stop_rec(false); rec_note("Recording stopped", ""); }
         self.needs(now); let due = |x: Option<f64>| x.map_or(false, |t| now >= t);
         let see = self.opened == Some(View::Stats) || self.opened == Some(View::Home) && self.m.x.home.iter().any(|w| w.0 == crate::tools::W::Stats); if see != self.look_on { self.look_on = see; if see { crate::work::stats(); } else { crate::work::stats_end(); } }
         if due(self.keep) { self.save_tools(); } if due(self.sent_at) { self.sent_at = None; if self.m.sharing().is_none() { self.forget_share(); } } if due(self.m.x.wipe.end) { self.wipe_over(); }
@@ -841,13 +843,13 @@ impl App {
 
     // ---- recorder ----
     fn record(&mut self) {
-        if self.rec.is_some() { self.stop_rec(false); return; } if ENC.lock().unwrap().is_none() { return find_encoder(); } let t = self.m.clock; let dir = PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default()).join("Videos\\Recordings"); let _ = std::fs::create_dir_all(&dir); let f = dir.join(format!("Screen Recording {:04}-{:02}-{:02} at {:02}.{:02}.{:02}.mp4", t.y, t.mo, t.d, t.h, t.mi, t.s));
-        let Some(e) = *ENC.lock().unwrap() else { return };
+        if self.rec.is_some() { self.stop_rec(false); return; } if ENC.hold().is_none() { return find_encoder(); } let t = self.m.clock; let dir = PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default()).join("Videos\\Recordings"); let _ = std::fs::create_dir_all(&dir); let f = dir.join(format!("Screen Recording {:04}-{:02}-{:02} at {:02}.{:02}.{:02}.mp4", t.y, t.mo, t.d, t.h, t.mi, t.s));
+        let Some(e) = *ENC.hold() else { return };
         let s = if self.on("recSound", true) { crate::sound::start() } else { None }; let r = grab(e, s.as_ref(), &f); let s = s.map(|s| s.0);
-        match r { Ok(c) => { self.rec = Some((c, f, s)); self.m.rec = Some(self.m.now); self.opened = None; } Err(_) => { *ENC.lock().unwrap() = None; rec_note(NO_FFMPEG, "Click to install") } } self.dirty = true;
+        match r { Ok(c) => { self.rec = Some((c, f, s)); self.m.rec = Some(self.m.now); self.opened = None; } Err(_) => { *ENC.hold() = None; rec_note(NO_FFMPEG, "Click to install") } } self.dirty = true;
     }
     /// ffmpeg finishes the file itself when it reads "q"; a killed one would be unplayable
-    fn stop_rec(&mut self, wait: bool) { let Some((mut c, f, s)) = self.rec.take() else { return }; self.m.rec = None; if !wait { self.note(Note::Saved, 0.9); } if let Some(mut i) = c.stdin.take() { let _ = i.write_all(b"q"); } let mut end = move || { for _ in 0..60 { if matches!(c.try_wait(), Ok(Some(_))) { break; } std::thread::sleep(Duration::from_millis(100)); } let _ = c.kill(); if let Some(s) = &s { crate::sound::release(s); } if f.exists() { log(&format!("recording saved: {}", f.display())); } else { *ENC.lock().unwrap() = None; send(Ev::Note(Note::Text(0xE783, RED, crate::lang::tr("Recording failed").into(), String::new()), 3.0)); } }; if wait { end() } else { small_thread("rec-end", end) } }
+    fn stop_rec(&mut self, wait: bool) { let Some((mut c, f, s)) = self.rec.take() else { return }; self.m.rec = None; if !wait { self.note(Note::Saved, 0.9); } if let Some(mut i) = c.stdin.take() { let _ = i.write_all(b"q"); } let mut end = move || { for _ in 0..60 { if matches!(c.try_wait(), Ok(Some(_))) { break; } std::thread::sleep(Duration::from_millis(100)); } let _ = c.kill(); if let Some(s) = &s { crate::sound::release(s); } if f.exists() { log(&format!("recording saved: {}", f.display())); } else { *ENC.hold() = None; send(Ev::Note(Note::Text(0xE783, RED, crate::lang::tr("Recording failed").into(), String::new()), 3.0)); } }; if wait { end() } else { small_thread("rec-end", end) } }
 }
 /// starts ffmpeg on the whole screen, with the sound from this pipe. ffmpeg drops pictures while the sound is 0.1 s behind them, and live sound always is: it counts 0.3 s ahead until it is written
 fn grab(e: &str, sound: Option<&(String, u128)>, f: &std::path::Path) -> std::io::Result<std::process::Child> {
@@ -871,20 +873,20 @@ fn ffmpeg() -> Option<PathBuf> {
 }
 /// three real pictures of the screen through this encoder; what went wrong goes to the log
 fn works(ff: &std::path::Path, e: &str) -> bool {
-    let r = hidden(std::process::Command::new(ff).args("-loglevel error -f lavfi -i ddagrab=framerate=60,hwdownload,format=bgra -frames:v 3 -c:v".split(' ')).args(e.split(' ')).args(["-f", "null", "-"])).stdin(std::process::Stdio::null()).output();
-    match r { Ok(o) if o.status.success() => true, Ok(o) => { log(&format!("recording: {} does not work: {}", e.split(' ').next().unwrap_or(""), String::from_utf8_lossy(&o.stderr).lines().next().unwrap_or(""))); false } Err(x) => { log(&format!("recording: ffmpeg did not start: {x}")); false } }
+    let r = run_for(std::process::Command::new(ff).args("-loglevel error -f lavfi -i ddagrab=framerate=60,hwdownload,format=bgra -frames:v 3 -c:v".split(' ')).args(e.split(' ')).args(["-f", "null", "-"]), 10); let e = e.split(' ').next().unwrap_or("");
+    match r { Ok(o) if o.ok => true, Ok(o) => { log(&format!("recording: {e} does not work: {}", o.err.lines().next().unwrap_or(""))); false } Err(x) => { log(&format!("recording: ffmpeg with {e}: {x}")); false } }
 }
 fn rec_note(a: &str, b: &str) { send(Ev::Note(Note::Text(0xE783, RED, crate::lang::tr(a).into(), crate::lang::tr(b).into()), 5.0)) }
 /// tries them once, at the first recording, and starts it with the first that works
-fn find_encoder() { small_thread("encoder", || { let Some(ff) = ffmpeg() else { return rec_note(NO_FFMPEG, "Click to install") }; match ENCODERS.iter().find(|e| works(&ff, e)) { Some(e) => { log(&format!("recording with {}", e.split(' ').next().unwrap_or(""))); *ENC.lock().unwrap() = Some(e); send(Ev::Record) } None => rec_note("Recording failed", "") } }); }
+fn find_encoder() { small_thread("encoder", || { let Some(ff) = ffmpeg() else { return rec_note(NO_FFMPEG, "Click to install") }; match ENCODERS.iter().find(|e| works(&ff, e)) { Some(e) => { log(&format!("recording: with {}", e.split(' ').next().unwrap_or(""))); *ENC.hold() = Some(e); send(Ev::Record) } None => rec_note("Recording failed", "") } }); }
 const NO_FFMPEG: &str = "Recording needs ffmpeg";
 /// a click on that note. winget shows no window; when it cannot, Settings opens, which has the same step
 fn get_ffmpeg() {
     static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false); use std::sync::atomic::Ordering::SeqCst;
     send(Ev::Note(Note::Text(0xE896, WHITE, crate::lang::tr("Installing ffmpeg").into(), String::new()), 4.0)); if BUSY.swap(true, SeqCst) { return; }
     small_thread("ffmpeg", || {
-        let r = hidden(std::process::Command::new("winget").args("install --id Gyan.FFmpeg -e --source winget --silent --disable-interactivity --accept-source-agreements --accept-package-agreements".split(' '))).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
-        BUSY.store(false, SeqCst); log(&format!("ffmpeg installed: {}, winget: {r:?}", ffmpeg().is_some()));
+        let r = run_for(std::process::Command::new("winget").args("install --id Gyan.FFmpeg -e --source winget --silent --disable-interactivity --accept-source-agreements --accept-package-agreements".split(' ')), 900);
+        BUSY.store(false, SeqCst); log(&format!("recording: ffmpeg installed: {}, winget: {}", ffmpeg().is_some(), match r { Ok(r) => r.ok.to_string(), Err(e) => e.to_string() }));
         if ffmpeg().is_some() { send(Ev::Note(Note::Text(0xE73E, GREEN, crate::lang::tr("Recording is ready").into(), String::new()), 4.0)); } else { rec_note("ffmpeg was not installed", ""); open(&data_dir().join("FakeLock.exe").to_string_lossy()); }
     });
 }

@@ -6,7 +6,7 @@ use windows::{core::*, Foundation::TypedEventHandler, Media::Control::*, Storage
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Cmd { Refresh, Toggle, Next, Prev, Seek(f64), Shuffle(bool), Repeat(u8) }
 static TX: OnceLock<Mutex<Sender<Cmd>>> = OnceLock::new();
-pub fn cmd(c: Cmd) { if let Some(t) = TX.get() { let _ = t.lock().unwrap().send(c); } }
+pub fn cmd(c: Cmd) { if let Some(t) = TX.get() { let _ = t.hold().send(c); } }
 /// YouTube in a browser puts the channel and "(Official Video)" around the names; lyrics are not found with those
 fn tidy(title: &str, artist: &str) -> (String, String) {
     let a = artist.strip_suffix(" - Topic").or(artist.strip_suffix("VEVO")).unwrap_or(artist).trim(); let same = |x: &str, y: &str| { let f = |s: &str| s.to_lowercase().replace(' ', ""); f(x) == f(y) }; let (mut t, mut a) = (title.trim().to_string(), a.to_string());
@@ -22,8 +22,8 @@ fn times(s: &S) -> Result<(f64, f64, f64)> { let t = s.GetTimelineProperties()?;
 type S = GlobalSystemMediaTransportControlsSession;
 pub fn start(t0: Instant) { let (t, r) = std::sync::mpsc::channel(); let _ = TX.set(Mutex::new(t)); small_thread("media", move || { if let Err(e) = run(r, t0) { log(&format!("media: {e}")); } }); }
 fn bytes(p: &GlobalSystemMediaTransportControlsSessionMediaProperties) -> Option<Vec<u8>> {
-    let s = p.Thumbnail().ok()?.OpenReadAsync().ok()?.get().ok()?; let n = s.Size().ok()? as u32; if n == 0 || n > 20 << 20 { return None; }
-    let r = DataReader::CreateDataReader(&s).ok()?; r.LoadAsync(n).ok()?.get().ok()?; let mut v = vec![0; n as usize]; r.ReadBytes(&mut v).ok()?; Some(v)
+    let s = soon(p.Thumbnail().ok()?.OpenReadAsync()).ok()?; let n = s.Size().ok().filter(|n| (1..=20 << 20).contains(n))? as u32;
+    let r = DataReader::CreateDataReader(&s).ok()?; soon(r.LoadAsync(n)).ok()?; let mut v = vec![0; n as usize]; r.ReadBytes(&mut v).ok()?; Some(v)
 }
 #[derive(PartialEq, Debug)]
 enum Pic { Later, Same, New, Gone }
@@ -33,7 +33,8 @@ fn cover(got: Option<&[u8]>, have: &[u8], last: bool) -> Pic { match got { Some(
 #[test] fn a_late_cover_keeps_the_old_one() { let (old, new) = (&b"old"[..], &b"new"[..]); assert_eq!(cover(None, old, false), Pic::Later); assert_eq!(cover(Some(old), old, false), Pic::Later); assert_eq!(cover(Some(new), old, false), Pic::New); assert_eq!(cover(None, old, true), Pic::Gone); assert_eq!(cover(None, b"", true), Pic::Later); assert_eq!(cover(Some(new), b"", true), Pic::New); assert_eq!(cover(Some(old), old, true), Pic::Same); }
 fn run(rx: Receiver<Cmd>, t0: Instant) -> Result<()> {
     unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
-    let man = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()?.get()?;
+    // at sign-in the service behind it may not be there yet
+    let mut tries = 0; let man = loop { match soon(GlobalSystemMediaTransportControlsSessionManager::RequestAsync()) { Ok(m) => break m, Err(e) if tries == 5 => return Err(e), Err(_) => { tries += 1; std::thread::sleep(Duration::from_secs(5 * tries)); } } };
     man.SessionsChanged(&TypedEventHandler::new(|_, _| { cmd(Cmd::Refresh); Ok(()) }))?; man.CurrentSessionChanged(&TypedEventHandler::new(|_, _| { cmd(Cmd::Refresh); Ok(()) }))?;
     let mut subs: Vec<(S, [windows::Foundation::EventRegistrationToken; 3])> = vec![]; let (mut song, mut art): (String, Vec<u8>) = Default::default(); let mut art_try = 0; let mut wait = false; let mut since = 0.0f64; let (mut last, mut name) = (String::new(), String::new()); cmd(Cmd::Refresh);
     loop {
@@ -53,7 +54,7 @@ fn run(rx: Receiver<Cmd>, t0: Instant) -> Result<()> {
             Cmd::Shuffle(on) => { let _ = s.TryChangeShuffleActiveAsync(on); continue } Cmd::Repeat(n) => { let _ = s.TryChangeAutoRepeatModeAsync(windows::Media::MediaPlaybackAutoRepeatMode(n as i32)); continue }
             Cmd::Seek(t) => { let _ = s.TryChangePlaybackPositionAsync((t * 1e7) as i64); continue } Cmd::Refresh => {}
         }
-        let Ok(p) = s.TryGetMediaPropertiesAsync().and_then(|a| a.get()) else { continue }; let Ok((upd, pos, end)) = times(&s) else { continue }; let str = |h: Result<HSTRING>| h.map(|h| h.to_string()).unwrap_or_default();
+        let Ok(p) = soon(s.TryGetMediaPropertiesAsync()) else { continue }; let Ok((upd, pos, end)) = times(&s) else { continue }; let str = |h: Result<HSTRING>| h.map(|h| h.to_string()).unwrap_or_default();
         let on = playing(&s); let now = t0.elapsed().as_secs_f64();
         let age = (unix() - upd).clamp(0.0, 86400.0); let age = if upd < 1e9 { 0.0 } else { age };
         let info = s.GetPlaybackInfo().ok(); let can = info.as_ref().and_then(|i| i.Controls().ok());

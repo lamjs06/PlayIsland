@@ -63,7 +63,7 @@ fn ask_lock(d: &Value) -> Option<bool> {
     let mut s = String::new(); f.read_to_string(&mut s).ok(); match s.as_str() { "allow" => Some(true), "deny" => Some(false), _ => None }
 }
 fn waiting() -> &'static Mutex<HashMap<u32, mpsc::Sender<Option<bool>>>> { static W: OnceLock<Mutex<HashMap<u32, mpsc::Sender<Option<bool>>>>> = OnceLock::new(); W.get_or_init(Default::default) }
-pub fn answer(id: u32, ok: Option<bool>) { if let Some(t) = waiting().lock().unwrap().remove(&id) { let _ = t.send(ok); } }
+pub fn answer(id: u32, ok: Option<bool>) { if let Some(t) = waiting().hold().remove(&id) { let _ = t.send(ok); } }
 /// The hook of a Claude session connects here. Only while the fake lock is up; every other end (opened, crash, answered in Claude) gives no answer.
 /// shortcut: a question that came before the lock has no button, because its hook already left; keep the hooks waiting when that is missed
 pub fn serve() {
@@ -77,9 +77,9 @@ pub fn serve() {
 fn one(h: isize) {
     use std::os::windows::io::FromRawHandle; static ID: AtomicU32 = AtomicU32::new(1); let f = unsafe { std::fs::File::from_raw_handle(h as _) }; let mut l = String::new();
     if BufReader::new((&f).take(1 << 20)).read_line(&mut l).is_err() { return; } let Ok(v) = serde_json::from_str::<Value>(&l) else { return }; let (Some(tool), Some(what)) = (v["tool"].as_str(), v["what"].as_str()) else { return };
-    let id = ID.fetch_add(1, Relaxed); let (tx, rx) = mpsc::channel(); waiting().lock().unwrap().insert(id, tx); send(Ev::Ask(Ask { id, tool: tool.chars().take(60).collect(), what: what.into() }));
+    let id = ID.fetch_add(1, Relaxed); let (tx, rx) = mpsc::channel(); waiting().hold().insert(id, tx); send(Ev::Ask(Ask { id, tool: tool.chars().take(60).collect(), what: what.into() }));
     let a = loop { match rx.recv_timeout(Duration::from_millis(250)) { Ok(a) => break a, Err(mpsc::RecvTimeoutError::Disconnected) => break None, Err(_) => if !crate::sys::LOCKED.load(Relaxed) || unsafe { PeekNamedPipe(HANDLE(h as _), None, 0, None, None, None) }.is_err() { break None } } };
-    waiting().lock().unwrap().remove(&id); if let Some(ok) = a { let _ = (&f).write_all(if ok { b"allow" } else { b"deny" }); unsafe { let _ = FlushFileBuffers(HANDLE(h as _)); } } send(Ev::AskGone(id));
+    waiting().hold().remove(&id); if let Some(ok) = a { let _ = (&f).write_all(if ok { b"allow" } else { b"deny" }); unsafe { let _ = FlushFileBuffers(HANDLE(h as _)); } } send(Ev::AskGone(id));
 }
 /// `--approve on|off`: the entry in Claude Code's settings that lets the lock screen answer. Only the owner turns it on; the old file is kept
 pub fn approve(on: bool) {

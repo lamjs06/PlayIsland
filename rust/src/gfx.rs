@@ -69,13 +69,13 @@ impl Gfx {
             // adapter 0 is the one that drives the screen; the RTX stays asleep
             let hw = D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut d3d), None, None);
             if hw.is_err() { D3D11CreateDevice(None, D3D_DRIVER_TYPE_WARP, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut d3d), None, None)?; }
-            let d3d: ID3D11Device = d3d.unwrap();
+            let d3d: ID3D11Device = d3d.ok_or(E_FAIL)?;
             let f: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
             let dev = f.CreateDevice(&d3d.cast::<IDXGIDevice>()?)?;
             let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
             let wic = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
             let mut col = None; dw.GetSystemFontCollection(&mut col, false)?;
-            let (mut i, mut ok) = (0, BOOL(0)); col.unwrap().FindFamilyName(w!("SF Pro Text"), &mut i, &mut ok)?;
+            let (mut i, mut ok) = (0, BOOL(0)); col.ok_or(E_FAIL)?.FindFamilyName(w!("SF Pro Text"), &mut i, &mut ok)?;
             // Chinese is PingFang where it is installed, else the font of Windows; Latin letters keep their own font
             let han = (|| -> Result<IDWriteFontFallback> { let f = dw.cast::<IDWriteFactory2>()?; let b = f.CreateFontFallbackBuilder()?; let r = |a, b| DWRITE_UNICODE_RANGE { first: a, last: b };
                 b.AddMapping(&[r(0x3000, 0x30FF), r(0x3400, 0x4DBF), r(0x4E00, 0x9FFF), r(0xFF00, 0xFFEF)], &[w!("PingFang UI SC").0, w!("PingFang SC").0, w!("Microsoft YaHei UI").0], None, None, None, 1.0)?; b.AddMappings(&f.GetSystemFontFallback()?)?; b.CreateFontFallback() })().ok();
@@ -182,7 +182,7 @@ impl Gfx {
             let st = self.wic.CreateStream()?; st.InitializeFromFilename(&HSTRING::from(path), GENERIC_WRITE.0)?;
             let e = self.wic.CreateEncoder(if bmp { &GUID_ContainerFormatBmp } else { &GUID_ContainerFormatPng }, std::ptr::null())?;
             e.Initialize(&st, WICBitmapEncoderNoCache)?;
-            let mut fr = None; e.CreateNewFrame(&mut fr, std::ptr::null_mut())?; let fr = fr.unwrap();
+            let mut fr = None; e.CreateNewFrame(&mut fr, std::ptr::null_mut())?; let fr = fr.ok_or(E_FAIL)?;
             fr.Initialize(None)?; fr.SetSize(w, h)?; let mut pf = GUID_WICPixelFormat24bppBGR; fr.SetPixelFormat(&mut pf)?;
             let rgb: Vec<u8> = px.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
             fr.WritePixels(h, w * 3, &rgb)?; fr.Commit()?; e.Commit()
@@ -238,7 +238,7 @@ impl Surface {
             let v = self.dc.CreateVisual()?; v.SetContent(&s)?; v.SetOffsetY2(y)?; v.SetBitmapInterpolationMode(DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR)?; // steps of a fifth of a pixel
             self.root.AddVisual(&v, false, &self.v)?; self.under = Some(Under { v, key, warm: 0, cold: 0 });
         }
-        self.slide_under(x); let u = self.under.as_mut().unwrap();
+        self.slide_under(x); let Some(u) = self.under.as_mut() else { return Ok(false) };
         u.cold = 0; u.warm = (u.warm + 1).min(3); Ok(u.warm > 2)
     } }
     pub fn slide_under(&self, x: f32) { if let Some(u) = &self.under { unsafe { let _ = u.v.SetOffsetX2(x); let _ = self.dc.Commit(); } } }
@@ -495,7 +495,7 @@ pub fn accent(g: &Gfx, b: &Bmp) -> C {
         let c = g.ctx()?; let t = g.target(&c, 12, 12)?;
         unsafe { c.SetTarget(&t); c.BeginDraw(); Pen::new(g, &c).image(b, r(0.0, 0.0, 12.0, 12.0), 0.0, 1.0); c.EndDraw(None, None)?; }
         let (_, _, px) = g.pixels(&c, &t)?;
-        let best = px.chunks_exact(4).max_by_key(|p| { let (hi, lo) = (p[0].max(p[1]).max(p[2]) as i32, p[0].min(p[1]).min(p[2]) as i32); (hi - lo) * 2 + hi }).unwrap();
+        let best = px.chunks_exact(4).max_by_key(|p| { let (hi, lo) = (p[0].max(p[1]).max(p[2]) as i32, p[0].min(p[1]).min(p[2]) as i32); (hi - lo) * 2 + hi }).ok_or(E_FAIL)?;
         let hi = best[0].max(best[1]).max(best[2]).max(1) as f32; let k = (235.0 / hi).max(1.0) / 255.0;
         Ok(C((best[2] as f32 * k).min(1.0), (best[1] as f32 * k).min(1.0), (best[0] as f32 * k).min(1.0), 1.0).mix(WHITE, 0.18)) // a dark cover must not give a colour that is lost on black
     })().unwrap_or(WHITE)

@@ -94,10 +94,10 @@ pub fn translate(text: String, to: String, n: u32) { small_thread("translate", m
 pub fn close_up(s: &str) -> String { let c: Vec<char> = s.chars().collect(); let han = |c: char| (0x2E80..0xA000).contains(&(c as u32)) || (0xFF00..0xFFF0).contains(&(c as u32)); (0..c.len()).filter(|&i| !(c[i] == ' ' && i > 0 && i + 1 < c.len() && han(c[i - 1]) && han(c[i + 1]))).map(|i| c[i]).collect() }
 pub fn read_text(bmp: Vec<u8>) -> Result<String> {
     use windows::{Globalization::Language, Graphics::Imaging::BitmapDecoder, Media::Ocr::OcrEngine, Storage::Streams::{DataWriter, InMemoryRandomAccessStream}};
-    let s = InMemoryRandomAccessStream::new()?; let w = DataWriter::CreateDataWriter(&s)?; w.WriteBytes(&bmp)?; w.StoreAsync()?.get()?; w.DetachStream()?; s.Seek(0)?; let b = BitmapDecoder::CreateAsync(&s)?.get()?.GetSoftwareBitmapAsync()?.get()?;
+    let s = InMemoryRandomAccessStream::new()?; let w = DataWriter::CreateDataWriter(&s)?; w.WriteBytes(&bmp)?; soon(w.StoreAsync())?; w.DetachStream()?; s.Seek(0)?; let b = soon(soon(BitmapDecoder::CreateAsync(&s))?.GetSoftwareBitmapAsync())?;
     // the Chinese reader knows Latin letters too, the others know no Chinese
     let e = OcrEngine::AvailableRecognizerLanguages()?.into_iter().find(|l| l.LanguageTag().map_or(false, |t| t.to_string().starts_with("zh"))).and_then(|l: Language| OcrEngine::TryCreateFromLanguage(&l).ok()).map_or_else(OcrEngine::TryCreateFromUserProfileLanguages, Ok)?;
-    Ok(e.RecognizeAsync(&b)?.get()?.Lines()?.into_iter().filter_map(|l| l.Text().ok()).map(|t| close_up(&t.to_string())).collect::<Vec<_>>().join("\n"))
+    Ok(soon(e.RecognizeAsync(&b))?.Lines()?.into_iter().filter_map(|l| l.Text().ok()).map(|t| close_up(&t.to_string())).collect::<Vec<_>>().join("\n"))
 }
 /// `n`: which picture this is, an older answer is not shown
 pub fn ocr(dib: std::sync::Arc<Vec<u8>>, n: u32) { small_thread("text in a picture", move || { unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); } let t = crate::clip::bmp(&dib).map(read_text); send(Ev::Read(n, match t { Some(Ok(s)) => s, Some(Err(e)) => { log(&format!("text in a picture: {e}")); String::new() } None => String::new() })); }); }

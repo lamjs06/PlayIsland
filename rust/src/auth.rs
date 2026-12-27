@@ -38,8 +38,8 @@ pub fn check(pw: String, n: u32) { small_thread("password", move || { let f = da
 /// The camera from Settings. Without a choice (or with the old default) the first one this PC has. Listed in the background, because that takes a moment
 pub fn camera(style: &serde_json::Value) -> String {
     static FIRST: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(vec![]); const OLD: &str = "Integrated Camera";
-    small_thread("cameras", || { use windows::Devices::Enumeration::*; if let Ok(v) = DeviceInformation::FindAllAsyncDeviceClass(DeviceClass::VideoCapture).and_then(|a| a.get()) { *FIRST.lock().unwrap() = v.into_iter().filter_map(|d| d.Name().ok()).map(|n| n.to_string()).collect(); } });
-    pick(style["camera"].as_str().unwrap_or(""), &FIRST.lock().unwrap(), OLD)
+    small_thread("cameras", || { use windows::Devices::Enumeration::*; if let Ok(v) = soon(DeviceInformation::FindAllAsyncDeviceClass(DeviceClass::VideoCapture)) { *FIRST.hold() = v.into_iter().filter_map(|d| d.Name().ok()).map(|n| n.to_string()).collect(); } });
+    pick(style["camera"].as_str().unwrap_or(""), &FIRST.hold(), OLD)
 }
 fn pick(want: &str, have: &[String], old: &str) -> String { if want.is_empty() || want == old && !have.iter().any(|h| h == old) { have.first().map_or(old, |h| h).to_string() } else { want.to_string() } }
 #[cfg(test)]

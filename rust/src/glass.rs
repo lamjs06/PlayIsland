@@ -1,7 +1,7 @@
 //! Real glass for the lock screen: liquid-rust (wgpu, D3D12) draws it into a picture that our D3D11 device shares.
 //! The page is recorded first and tells which panes it wants; then the glass is drawn, but only if a pane or the picture
 //! behind it changed; then the recorded page goes on screen. If anything fails, the glass is dropped and the cards are black.
-use crate::{events::*, gfx::*, util::log};
+use crate::{events::*, gfx::*, util::{log, Hold}};
 use liquid_rust::{Frame, Material, Rect, Renderer, Scene, Shape};
 use std::{cell::RefCell, sync::{atomic::{AtomicBool, AtomicU32, Ordering::Relaxed}, Arc, Mutex}, time::Instant};
 use w12::Win32::Graphics::Direct3D12::{ID3D12Fence, ID3D12Resource};
@@ -45,10 +45,10 @@ pub fn load(g: &Gfx) {
     let Some(luid) = card(g) else { return }; let me = TURN.fetch_add(1, Relaxed) + 1;
     let _ = std::thread::Builder::new().name("glass".into()).spawn(move || {
         unsafe { use windows::Win32::System::Threading::*; let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); }
-        match engine(luid) { Ok(e) => if TURN.load(Relaxed) == me { *NEW.lock().unwrap() = Some(e); send(Ev::Glass); }, Err(e) => log(&format!("glass: {e}; the cards stay black")) }
+        match engine(luid) { Ok(e) => if TURN.load(Relaxed) == me { *NEW.hold() = Some(e); send(Ev::Glass); }, Err(e) => log(&format!("glass: {e}; the cards stay black")) }
     });
 }
-pub fn take() -> Option<Engine> { NEW.lock().unwrap().take() }
+pub fn take() -> Option<Engine> { NEW.hold().take() }
 /// the card our own drawing uses, or None for software drawing
 fn card(g: &Gfx) -> Option<i64> { unsafe { let d = g.d3d.cast::<IDXGIDevice>().ok()?.GetAdapter().ok()?.GetDesc().ok()?; (d.VendorId != 0x1414).then_some(((d.AdapterLuid.HighPart as i64) << 32) | d.AdapterLuid.LowPart as i64) } }
 pub fn engine(luid: i64) -> std::result::Result<Engine, String> { unsafe {
