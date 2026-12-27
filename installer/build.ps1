@@ -1,5 +1,5 @@
 # Builds dist\PlayIsland.exe: the one file people download from GitHub Releases.
-#   powershell -ExecutionPolicy Bypass -File .\installer\build.ps1 [-Version 2.1.0]
+#   powershell -ExecutionPolicy Bypass -File .\installer\build.ps1 [-Version 2.1.1]
 # Uses only what ships with Windows (.NET Framework csc + System.Drawing).
 param([string]$Version)
 $ErrorActionPreference = 'Stop'

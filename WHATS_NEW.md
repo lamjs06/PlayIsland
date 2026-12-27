@@ -1,12 +1,38 @@
-# Next big version
+# What is new in PlayIsland 2.1.1
+
+This update is for everybody whose PC is not like mine: other screens, other graphics cards, no WacOS, no ffmpeg.
 
 ## Fixed
+- **The island has the right size on every screen.** Without the menu bar of WacOS it was too small, most of all on large screens. It also follows at once when you change the scale or the resolution.
+- **Clicks land.** The part that takes the mouse now lies exactly where you see the island, also when another program puts its bar at the top.
+- **The red dot goes away.** It stayed when an app had crashed while it recorded the screen. The same goes for the camera, microphone and location dots.
+- **Screen recording.** PlayIsland finds ffmpeg right after it is installed. If it is missing, click the message and PlayIsland installs it. When a recording cannot start or stops by itself, the island says so.
 - You can drag files and folders to the island again after an install or update that ran as administrator.
-- The red dot no longer stays when an app crashed while it recorded the screen. The same goes for the camera, microphone and location dots.
-- Screen recording finds ffmpeg right after it is installed, without a restart. If it is missing, click the message and PlayIsland installs it.
+- Damaged settings no longer stop PlayIsland. It keeps the old file, starts with the defaults and goes on.
+- One part that fails, such as Bluetooth or the weather, no longer takes the others along, and it does not repeat its error all the time.
+- After a crash PlayIsland waits a little longer before each new start, and stops trying after five.
 
 ## New
-- Settings, General, Report a problem: copies the log without your name and opens the bug page. Nothing is sent by itself.
+- **Report a problem** in Settings, General: copies the log without your name and opens the bug page. Nothing is sent by itself.
+- **A quiet message when a new version is out.** PlayIsland asks GitHub once a day. It never downloads anything by itself. You can turn it off in Settings, General.
+
+# PlayIsland 2.1.1 新功能
+
+这次更新是为了那些和我的电脑不一样的电脑：不同的屏幕、不同的显卡、没有 WacOS、没有 ffmpeg。
+
+## 修复
+- **岛在每种屏幕上都有合适的大小。** 以前没有 WacOS 菜单栏时岛会太小，在大屏幕上尤其明显。更改缩放或分辨率后，岛也会立即调整。
+- **点按有反应了。** 响应鼠标的区域现在与你看到的岛完全一致，即使其他程序在屏幕顶部放了工具栏也一样。
+- **红点会消失。** 以前应用在录屏时崩溃，红点会一直留着。摄像头、麦克风和定位的圆点也一样修好了。
+- **录屏。** 安装 ffmpeg 后，PlayIsland 马上就能找到它。如果没有安装，点按提示即可安装。录屏无法开始或自行停止时，岛会告诉你。
+- 以管理员身份安装或更新后，又可以把文件和文件夹拖到岛上了。
+- 设置文件损坏时，PlayIsland 不再无法启动。它会保留旧文件，并使用默认设置继续运行。
+- 某个部分出错时（例如蓝牙或天气），不会再影响其他部分，也不会不停地重复报错。
+- 崩溃后，PlayIsland 每次重新启动前会多等一会儿，五次之后不再尝试。
+
+## 新功能
+- **报告问题**（设置 > 通用）：拷贝去掉你名字的日志，并打开问题页面。不会自动发送任何内容。
+- **有新版本时的安静提示。** PlayIsland 每天向 GitHub 查询一次，绝不会自动下载。可以在“设置 > 通用”中关闭。
 
 # What is new in PlayIsland 2.1
 

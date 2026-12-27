@@ -179,7 +179,7 @@ With [WacOS](https://github.com/renzyxreal/WacOS) it becomes a full Mac-style de
 2. Open it. **The file is not code-signed yet, so Windows SmartScreen will warn you:** choose **More info**, then **Run anyway**.
 3. Follow the welcome tour. It sets up your password, face unlock and `Win + L`.
 
-No admin rights are needed. To update, use **Updates** in Settings or run the new file. To remove it, use **Settings → Apps → Installed apps**. `PlayIsland.zip` holds the same file, for browsers that block an exe. `FakeLock.exe` is the same file too; version 1.8 looks for that name. `SHA256SUMS.txt` holds the checksums.
+No admin rights are needed. To update, use **Updates** in Settings or run the new file. To remove it, use **Settings → Apps → Installed apps**. `SHA256SUMS.txt` holds the checksum.
 
 | You need | |
 |---|---|
@@ -192,7 +192,7 @@ No admin rights are needed. To update, use **Updates** in Settings or run the ne
 
 - **Face unlock is cosmetic, not security.** It is 2D camera matching; a photo of you may open it. `Ctrl + Alt + Del` always works, and your Windows password still protects your account. Do not rely on PlayIsland to keep people out.
 - **Privacy:** clipboard pins, reminders, notes and teleprompter scripts stay on your PC, encrypted with Windows DPAPI. Translate sends the selected text to Google Translate. A reply to a notification goes through the app it came from. There are no analytics and no tracking. The full list is in [Your data](#your-data).
-- PlayIsland is a young project by one student developer. There are bugs. Please [report them](https://github.com/lamjs06/PlayIsland/issues) with your Windows version, screen scale and monitors.
+- PlayIsland is a young project by one student developer. There are bugs. Please report them with **Settings → General → Report a problem**: it copies what is needed, without your name, and opens the form.
 
 ## Shortcuts
 
@@ -229,6 +229,7 @@ What some tools do with your text and pictures:
 
 PlayIsland goes online for these things only:
 
+- **Updates:** once a day PlayIsland asks GitHub for the number of the latest version. Nothing about you is sent, and nothing is downloaded before you press Update now. You can turn it off in Settings, General.
 - **Lyrics:** the title and artist of the song go to Better Lyrics, NetEase and LRCLIB.
 - **Covers:** to find a large cover, the title and artist go to the music search of Apple. The picture comes from Apple or Google.
 - **Weather and air quality:** the place you chose, and what you type to find it, goes to Open-Meteo.
