@@ -427,7 +427,10 @@ impl App {
     fn icon(&mut self, f: String) { if !self.m.icons.contains_key(&f) { self.m.icons.insert(f.clone(), None); crate::work::icon(f); } }
     fn no_mode(&mut self) { self.m.buds_mode = None; self.m.ear_held = false; if self.opened == Some(View::Buds) { self.opened = Some(if crate::ears::has_power(&self.m) { View::Power } else { View::Home }); } self.moving = true; }
     fn buds_picture(&mut self) { if self.m.buds.is_none() { self.m.buds = self.g.ctx().ok().and_then(|c| self.g.load(&c, &data_dir().join("buds.png"), Some((160, 160))).ok()); } }
-    fn note(&mut self, n: Note, s: f64) {
+    /// what the earbuds say about themselves, the lower one of the two: the number of the battery page
+    fn buds_level(&self, n: &str) -> Option<u8> { self.m.buds_power.as_ref().filter(|o| o.0 == n).and_then(|o| crate::ears::low(&o.1)) }
+    fn note(&mut self, mut n: Note, s: f64) {
+        if let Note::Buds(name, b, true) = &mut n { if let Some(l) = self.buds_level(name) { *b = Some(l); } } if matches!(&n, Note::Buds(_, Some(_), true)) && self.m.note.as_ref().map_or(false, |o| o.n == n) { return; } // it is there already
         // the switches of the Settings app
         let k = match &n { Note::Volume(..) | Note::Brightness(_) | Note::Silent(_) | Note::Mic(_) => "volume", Note::Buds(..) | Note::Hear(..) | Note::Text(0xE702, ..) | Note::MouseLow(_) => "devices", Note::Battery(..) | Note::Mode(_) | Note::Refresh(..) => "battery", Note::Net(..) | Note::Online(_) => "network", Note::Copied(_) => "clipboard", Note::Toast(..) => "notifications", Note::Done(_) => "agents", Note::Hello => "hello", Note::Text(..) => "notch", _ => "keyboard" };
         if let Note::Buds(n, b, on) = &n { let since = self.m.buds_on.as_ref().filter(|o| o.0 == *n).map_or(self.m.now, |o| o.2); self.m.buds_on = (*on && self.on("devices", true)).then(|| (n.clone(), self.m.buds_power.as_ref().filter(|o| o.0 == *n).and_then(|o| crate::ears::low(&o.1)).or(*b), since)); if *on { self.buds_picture(); } else { self.m.buds_power.take_if(|o| o.0 == *n); if self.m.buds_mode.as_ref().map_or(false, |o| o.0 == *n) { self.no_mode(); } } }
@@ -467,7 +470,9 @@ impl App {
                         if let Some((_, old)) = self.m.buds_power.as_ref().filter(|o| o.0 == n) { p[2] = p[2].or(old[2]); }
                         // connected before the app started: no news, so no card on the lock screen (it shows for 300 s)
                         if let Some(b) = crate::ears::low(&p) { match &mut self.m.buds_on { Some(o) if o.0 == n => o.1 = Some(b), None => self.m.buds_on = Some((n.clone(), Some(b), now - 300.0)), _ => {} } }
-                        self.m.buds_power = Some((n, p)); self.dirty = true; return;
+                        self.m.buds_power = Some((n.clone(), p)); self.dirty = true;
+                        // the card "Connected" is still up: it gets this number too
+                        if self.m.note.as_ref().map_or(false, |s| matches!(&s.n, Note::Buds(x, v, true) if *x == n && *v != self.buds_level(&n))) && self.buds_level(&n).is_some() { self.note(Note::Buds(n, None, true), 3.0); } return;
                     }
                 };
                 let to = crate::ears::slot(&n, k); let old = self.m.buds_mode.take().filter(|o| o.0 == n);
@@ -1080,6 +1085,11 @@ fn the_tools_work_together() { unsafe {
       let f = d.join("photo.jpg"); std::fs::write(&f, "x").unwrap(); a.event(Ev::Received(vec![f.clone()])); a.event(qs(1.0, true)); let at = a.m.now; assert_eq!(a.pick(), View::ProgDone); let big = View::ProgDone.size(&a.m); assert!(big.1 > 2.5); a.m.now = at + 5.0; a.deadlines(a.m.now); assert_eq!(a.pick(), View::ProgDone); a.m.now = at + 6.5; a.i.over = true; a.i.cur = View::ProgDone; a.deadlines(a.m.now); assert_eq!(a.pick(), View::ProgDone, "you look at it"); a.i.over = false; a.deadlines(a.m.now); assert!(a.pick() == View::Agent && a.m.x.got.is_empty() && a.m.x.file.is_none());
       a.event(qs(0.5, false)); a.m.now += 119.0; a.deadlines(a.m.now); assert_eq!(a.pick(), View::Prog); a.m.now += 2.0; a.deadlines(a.m.now); assert_eq!(a.pick(), View::Agent, "Quick Share was closed"); a.m.agents.clear(); a.m.live.clear(); }
     // the lesson of Duolingo: from the time you chose until it is done, and behind everything else
+    // the card of the earbuds has the number of the battery page, whoever is first: Windows with its old 100 or the buds themselves
+    { let card = |a: &App| match a.m.note.as_ref().map(|s| &s.n) { Some(Note::Buds(_, b, true)) => *b, x => panic!("{x:?}") }; let on = |b| Ev::Note(Note::Buds("Buds4 Pro".into(), b, true), 3.0); let say = |p| Ev::Hear("Buds4 Pro".into(), crate::buds::Heard::Power(p)); let live = [Some(88), Some(87), Some(30)]; let was = a.m.note.take();
+      a.event(on(None)); assert_eq!(card(&a), None); a.event(say(live)); assert_eq!(card(&a), Some(87)); let at = a.m.note.clone(); a.event(on(Some(100))); assert_eq!(card(&a), Some(87)); assert_eq!(a.m.note, at, "no second pop"); assert_eq!(a.m.buds_on.as_ref().unwrap().1, Some(87)); assert_eq!(crate::ears::powers(&a.m).iter().map(|x| x.2).filter(|b| *b == 87).count(), 1, "the battery page");
+      a.event(Ev::Note(Note::Buds("Buds4 Pro".into(), None, false), 3.0)); a.m.note = None; a.event(on(None)); assert_eq!(card(&a), None, "a new connection starts without the old number"); a.event(on(Some(100))); assert_eq!(card(&a), Some(100)); a.event(say(live)); assert_eq!(card(&a), Some(87)); a.event(say([None, None, Some(30)])); assert_eq!(card(&a), Some(87));
+      a.event(Ev::Note(Note::Buds("Buds4 Pro".into(), None, false), 3.0)); a.m.buds_on = None; a.m.buds_power = None; a.m.note = was; }
     // "Always show lyrics": off without a choice; turned on in the middle of a song it is there at once; a new song keeps the width until its lyrics came, and one without lyrics has the usual pill
     { let song = |t: &str| Some(Media { playing: true, rate: 1.0, end: 200.0, title: t.into(), artist: "A".into(), at: 0.0, ..Default::default() }); a.m.media = song("One"); let line = |s: &str| Line { t: 0.0, end: 9.0, text: s.into(), words: vec![] };
       a.event(Ev::Lines("One|A".into(), vec![line("a line of some length")])); assert!(!a.m.sings() && a.m.sung.w == 0.0 && View::Music.size(&a.m).0 == 4.4, "off"); a.style["alwaysLyrics"] = true.into(); a.set_tools(); let w = View::Music.size(&a.m).0; assert!(a.m.sings() && w > 5.0 && w < SING, "{w}"); assert_eq!(a.m.sung_now().0, ("a line of some length", false));

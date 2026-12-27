@@ -3,6 +3,9 @@
 ## New
 - **Always show lyrics.** The line that is sung now stays in the pill, between the cover and the waveform, while music plays. It is off until you turn it on in Settings, Activities, Music and messages.
 
+## Fixed
+- **The message when earbuds connect shows the right battery.** It could say 100 % every time, an old number of Windows. It now has the number of the battery page.
+
 # What is new in PlayIsland 2.1.1
 
 This update is for everybody whose PC is not like mine: other screens, other graphics cards, no WacOS, no ffmpeg.

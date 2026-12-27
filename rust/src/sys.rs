@@ -289,7 +289,7 @@ fn device_levels() -> Vec<(String, u8)> { unsafe {
 #[cfg(test)]
 #[test] #[ignore] fn real_levels() { let t = std::time::Instant::now(); let v = device_levels(); println!("{} ms", t.elapsed().as_millis()); for (n, b) in &v { println!("{n} | {b} | asked by name: {:?}", bt_battery(n)); } }
 fn bt_battery(name: &str) -> Option<u8> {
-    device_levels().into_iter().filter(|(n, b)| n == name && (1..=100).contains(b)).map(|x| x.1).min()
+    level_of(name, &device_levels())
 }
 pub fn bluetooth() {
     use windows::Devices::{Bluetooth::*, Enumeration::*};
@@ -300,7 +300,7 @@ pub fn bluetooth() {
             static READY: AtomicBool = AtomicBool::new(false); static NAMES: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(vec![]);
             w.Added(&TypedEventHandler::new(|_, d: &Option<DeviceInformation>| { if let Some(d) = d { let (id, n) = (d.Id()?.to_string(), d.Name()?.to_string()); if !is_buds(&n) && is_phone(&id) { return Ok(()); } NAMES.hold().push((id.clone(), n.clone()));
                 let short = n.rsplit("'s ").next().unwrap_or(&n).to_string(); if crate::buds::kind(&n).is_some() { let s = short.clone(); small_thread("buds mode", move || crate::buds::follow(&id, &s)); }
-                if READY.load(Relaxed) { if is_buds(&n) { small_thread("buds", move || { note(Note::Buds(short.clone(), None, true)); if let Some(b) = bt_battery(&n) { note(Note::Buds(short, Some(b), true)); } }) } else { text(0xE702, BLUE, &short, "Connected", 2.5) } } } Ok(()) }))?;
+                if READY.load(Relaxed) { if is_buds(&n) { small_thread("buds", move || { note(Note::Buds(short.clone(), None, true)); /* these tell their level themselves, a moment later: Windows is asked only in case they do not */ if crate::buds::kind(&n).is_some() { std::thread::sleep(Duration::from_millis(2000)); } if let Some(b) = bt_battery(&n) { note(Note::Buds(short, Some(b), true)); } }) } else { text(0xE702, BLUE, &short, "Connected", 2.5) } } } Ok(()) }))?;
             w.Removed(&TypedEventHandler::new(|_, d: &Option<DeviceInformationUpdate>| { if let Some(d) = d { let id = d.Id()?.to_string(); let mut n = NAMES.hold(); if let Some(i) = n.iter().position(|x| x.0 == id) { let x = n.remove(i).1; let short = x.rsplit("'s ").next().unwrap_or(&x); if is_buds(&x) { note(Note::Buds(short.into(), None, false)) } else { text(0xE702, GREY, short, "Disconnected", 2.5) } } } Ok(()) }))?;
             w.Updated(&TypedEventHandler::new(|_, _| Ok(())))?;   // without this handler Removed is never raised
             w.EnumerationCompleted(&TypedEventHandler::new(|_, _| { READY.store(true, Relaxed); Ok(()) }))?; w.Start()?; loop { std::thread::park(); }
@@ -311,6 +311,13 @@ pub fn bluetooth() {
 // ---- downloads, copies, Quick Share ----
 /// full size of a running download. Chrome and Edge keep running downloads in a LevelDB (`shared_proto_db`), not in their history; its log is plain
 /// shortcut: reads only the log, not the packed .ldb files; right after a repack the size is unknown until the browser writes again
+/// Windows can know two levels of the same earbuds: "Buds" is from the first time it met them and can stay at 100, "Buds Hands-Free AG" is what they say while they are connected
+fn level_of(name: &str, all: &[(String, u8)]) -> Option<u8> { let ok = |f: &dyn Fn(&str) -> bool| all.iter().filter(|(n, b)| f(n) && (1..=100).contains(b)).map(|x| x.1).min(); ok(&|n| n.strip_prefix(name).map_or(false, |r| r.starts_with(" Hands-Free"))).or_else(|| ok(&|n| n == name)) }
+#[cfg(test)]
+#[test] fn the_level_while_connected_counts() {
+    let v = |x: &[(&str, u8)]| x.iter().map(|(n, b)| (n.to_string(), *b)).collect::<Vec<_>>(); let real = v(&[("Sam's Buds4 Pro", 100), ("Sam's Buds4 Pro", 100), ("Sam's Buds4 Pro Hands-Free AG", 87), ("Mouse", 40)]); assert_eq!(level_of("Sam's Buds4 Pro", &real), Some(87)); assert_eq!(level_of("Mouse", &real), Some(40)); assert_eq!(level_of("Sam's Buds4", &real), None, "another device"); assert_eq!(level_of("X", &real), None);
+    assert_eq!(level_of("A", &v(&[("A", 60), ("A Hands-Free AG", 0)])), Some(60), "0 is not known");
+}
 fn dl_total(part: &std::path::Path) -> Option<u64> {
     let la = std::path::PathBuf::from(std::env::var("LOCALAPPDATA").ok()?);
     ["Google\\Chrome", "Microsoft\\Edge"].iter().find_map(|b| std::fs::read_dir(la.join(b).join("User Data\\Default\\shared_proto_db")).ok()?.flatten().map(|e| e.path()).filter(|p| p.extension().map_or(false, |x| x == "log")).find_map(|p| log_total(&std::fs::read(p).ok()?, &part.to_string_lossy())))
