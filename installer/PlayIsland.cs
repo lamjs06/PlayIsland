@@ -102,10 +102,20 @@ static class Program
     // an update started from Settings: the old PlayIsland.exe is still closing, so retry for a few seconds
     static void CopyRetry(string from, string to)
     {
+        Replace(to, () => File.Copy(from, to, true));
+    }
+    // A program that runs cannot be overwritten, but it can be moved away: an open Settings window, or a hook of Claude, must not stop an update. It goes on with the old file until it is closed
+    static void Replace(string file, Action write)
+    {
         for (int i = 0; ; i++)
         {
-            try { File.Copy(from, to, true); return; }
-            catch (IOException) { if (i >= 40) throw; System.Threading.Thread.Sleep(250); }
+            try { write(); return; }
+            catch (Exception e)
+            {
+                if (!(e is IOException || e is UnauthorizedAccessException) || i >= 40) throw;
+                if (i == 12) try { File.Move(file, Path.Combine(Path.GetTempPath(), "PlayIsland-removed-" + Guid.NewGuid().ToString("N") + ".exe")); } catch (Exception me) { Sys.Log("moving " + Path.GetFileName(file) + " away", me); }
+                System.Threading.Thread.Sleep(250);
+            }
         }
     }
 
@@ -128,7 +138,8 @@ static class Program
                 string dest = Path.GetFullPath(Path.Combine(Dir, e.FullName.Replace('/', '\\')));
                 if (!dest.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue;   // no ..\ escapes
                 Directory.CreateDirectory(Path.GetDirectoryName(dest));
-                using (var i = e.Open()) using (var o = File.Create(dest)) i.CopyTo(o);
+                if (e.FullName == "version.txt") continue;   // written last, when all of it is there: an install that stopped halfway must begin again
+                Replace(dest, () => { using (var i = e.Open()) using (var o = File.Create(dest)) i.CopyTo(o); });
             }
         }
     }

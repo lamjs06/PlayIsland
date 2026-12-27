@@ -39,6 +39,9 @@ Start-Process "$w\PlayIslandCore.exe"; Start-Sleep 4; Assert ((Count PlayIslandC
 Start-Process "$env:RUNNER_TEMP\FakeLockR.exe"; Start-Sleep 5; Assert ((Count FakeLockR) -eq 0 -and (Count PlayIslandCore) -eq 1) 'an old island that is started later ends by itself'
 $p = Start-Process $New '/quiet' -PassThru; Assert ($p.WaitForExit(60000) -and $p.ExitCode -eq 0 -and (Count PlayIslandCore) -eq 1) 'the same version again changes nothing'
 
+# ---- an update while Settings is open: a running program cannot be overwritten ----
+Start-Process "$w\PlayIsland.exe"; Start-Sleep 5; Set-Content "$w\version.txt" '2.1.0+1' -NoNewline; $open = Get-Process PlayIsland -EA 0; $p = Start-Process $New '/quiet' -PassThru; Assert ($open -and $p.WaitForExit(90000) -and $p.ExitCode -eq 0 -and (Get-Content "$w\version.txt") -ne '2.1.0+1' -and (Get-FileHash "$w\PlayIsland.exe").Hash -eq (Get-FileHash $New).Hash) 'an open Settings window does not stop an update'; Assert (Wait-For { (Count PlayIslandCore) -eq 1 }) 'and the island is back'
+
 # ---- a PC that never had it ----
 Get-Process PlayIslandCore, PlayIsland -EA 0 | Stop-Process -Force; Start-Sleep 1; Unregister-ScheduledTask PlayIsland -Confirm:$false; Remove-Item $w -Recurse -Force; Remove-Item "$u\PlayIsland" -Recurse
 $p = Start-Process $New '/quiet' -PassThru; Assert ($p.WaitForExit(90000) -and $p.ExitCode -eq 0 -and (Test-Path "$w\PlayIslandCore.exe") -and (Count PlayIslandCore) -eq 0) 'a fresh install'
