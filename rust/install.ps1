@@ -19,5 +19,5 @@ if (-not (Test-Path "$d\owner.txt")) { Set-Content "$d\owner.txt" 'PlayIsland is
   if (Test-Path "$PSScriptRoot\..\dist\PlayIsland.exe") { try { Copy-Item "$PSScriptRoot\..\dist\PlayIsland.exe" "$d\FakeLock.exe" -Force; Copy-Item "$PSScriptRoot\..\installer\obj\version.txt" $d -Force } catch { Write-Host 'Settings is open: its update was skipped' } }
   'FakeLockR.exe' }
 $t = Get-ScheduledTask FakeLock; $t.Actions[0].Execute = "$d\$run"; $t.Actions[0].Arguments = '--logon'; $t.Actions[0].WorkingDirectory = $d; Set-ScheduledTask -InputObject $t | Out-Null
-if ($Rollback) { Start-Process wscript.exe "`"$d\launcher.vbs`"" } else { Start-Process $exe }
+if ($Rollback) { Start-Process wscript.exe "`"$d\launcher.vbs`"" } else { explorer.exe $exe }   # through Explorer: from an admin terminal the island would get admin rights, and Windows then blocks drops on it
 "FakeLock now runs $run"

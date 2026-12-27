@@ -61,7 +61,7 @@ static class Program
                 Sys.Shortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "PlayIsland.lnk"), exe, "", Dir, "PlayIsland settings");
                 File.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "FakeLock.lnk"));   // its name before 2.0
                 Register(exe, ver);
-                if (wasRunning) StartLock();   // update: bring the lock back on the new files
+                if (wasRunning) Sys.StartLock();   // update: bring the lock back on the new files
             }
             if (quiet) return 0;
             // ran from Downloads / temp: open the installed copy, so the taskbar, pins and later updates use it
@@ -127,11 +127,6 @@ static class Program
         foreach (string n in new[] { "FakeLockR", "FaceHelper" }) foreach (var p in Process.GetProcessesByName(n)) using (p) try { p.Kill(); p.WaitForExit(3000); if (n == "FakeLockR") any = true; } catch (Exception e) { Sys.Log("stopping " + n + " before the update", e); }
         if (any) System.Threading.Thread.Sleep(500);
         return any;
-    }
-
-    static void StartLock()
-    {
-        Process.Start(Path.Combine(Dir, "FakeLockR.exe"));
     }
 
     // Start with Windows. Starting the lock (wscript > PowerShell > WPF) takes seconds, so with

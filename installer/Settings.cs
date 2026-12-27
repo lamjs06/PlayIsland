@@ -193,7 +193,14 @@ static class Sys
     // lock.ps1 hides the WacOS notch ("Ilha Dinamica") and draws its own; give it back when PlayIsland stops
     public static void WacNotch(bool show) { var h = FindWindow("ShellIlha", null); if (h != IntPtr.Zero) ShowWindow(h, show ? 8 : 0); }
     // FakeLockR.exe is the Rust app; without it the PowerShell one starts
-    public static void StartLock() { if (File.Exists(P("FakeLockR.exe"))) { Process.Start(P("FakeLockR.exe")); return; } Process.Start(IOPath.Combine(System32, "wscript.exe"), "\"" + P("launcher.vbs") + "\""); }
+    public static void StartLock()
+    {
+        string exe = P("FakeLockR.exe");
+        // Windows blocks drops from normal apps onto an admin app: with admin rights, let Explorer start it without them
+        if (File.Exists(exe)) { if (IsAdmin()) Process.Start("explorer.exe", "\"" + exe + "\""); else Process.Start(exe); return; }
+        Process.Start(IOPath.Combine(System32, "wscript.exe"), "\"" + P("launcher.vbs") + "\"");
+    }
+    static bool IsAdmin() { using (var me = System.Security.Principal.WindowsIdentity.GetCurrent()) return new System.Security.Principal.WindowsPrincipal(me).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator); }
     public static void StopLock()
     {
         foreach (int id in LockPids()) try { Process.GetProcessById(id).Kill(); } catch (Exception e) { Log("stopping lock.ps1 (pid " + id + ")", e); }
