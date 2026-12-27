@@ -1,16 +1,24 @@
 use std::path::PathBuf;
 use windows::{core::*, Win32::Foundation::*, Win32::Storage::FileSystem::*, Win32::System::Threading::*};
+/// The names of before 2.1.1. Settings moves an old install to the new names; here they only serve to recognise an old copy
+pub mod old { pub const EXE: &str = "FakeLockR.exe"; pub const KEY: &str = "FakeLock"; pub const ALONE: windows::core::PCWSTR = windows::core::w!("Local\\FakeLockScreen"); }
+/// the PATH of this PC or of this user as it is now: a program keeps the one from its start
+pub fn path_var(machine: bool) -> String { unsafe {
+    use windows::Win32::System::Registry::*; let (k, s, n) = (if machine { HKEY_LOCAL_MACHINE } else { HKEY_CURRENT_USER }, HSTRING::from(if machine { "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment" } else { "Environment" }), HSTRING::from("Path"));
+    let mut z = 0u32; if RegGetValueW(k, &s, &n, RRF_RT_REG_SZ, None, None, Some(&mut z)).is_err() { return String::new(); } let mut b = vec![0u16; z as usize / 2 + 1]; let mut z = (b.len() * 2) as u32; if RegGetValueW(k, &s, &n, RRF_RT_REG_SZ, None, Some(b.as_mut_ptr() as _), Some(&mut z)).is_err() { return String::new(); }
+    String::from_utf16_lossy(&b).trim_end_matches('\0').to_string()
+} }
 /// folder with style.json, password.txt, face.dat: beside the exe when installed, else the installed copy
 pub fn data_dir() -> PathBuf {
     static D: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     D.get_or_init(|| {
-        if let Ok(d) = std::env::var("FAKELOCK_DATA") { return d.into(); }
+        if let Ok(d) = std::env::var("PLAYISLAND_DATA") { return d.into(); }
         let e = std::env::current_exe().unwrap_or_default(); let d = e.parent().map(|p| p.to_path_buf()).unwrap_or_default();
-        if d.join("style.json").exists() { d } else { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join("FakeLock") }
+        if d.join("style.json").exists() { d } else { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join("PlayIsland") }
     }).clone()
 }
 /// agent state lives in the user folder: apps like Claude get a private copy of AppData, and their hooks would write into that
-pub fn agents_dir() -> PathBuf { PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default()).join(".fakelock").join("agents") }
+pub fn agents_dir() -> PathBuf { PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default()).join(".playisland").join("agents") }
 /// one line in the log, with the feature it is about: "[buds] mode 1". The same line comes at most 3 times in 10 minutes, so a part that fails again and again cannot fill it
 #[track_caller]
 pub fn log(s: &str) {

@@ -161,10 +161,11 @@ desktop.ini
 .vscode/
 .idea/
 
-# installer build output (attach dist/FakeLock.exe to a GitHub release)
+# installer build output (attach dist/PlayIsland.exe to a GitHub release)
 dist/
 installer/obj/
 FakeLock.exe
+/PlayIsland.exe
 log.old.txt
 .desloppify/
 

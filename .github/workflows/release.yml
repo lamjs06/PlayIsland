@@ -38,8 +38,8 @@ jobs:
       # the app alone, for signing. It is not put on the release page: people need PlayIsland.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: fakelock-rust
-          path: rust/target/release/fakelock.exe
+          name: playisland-core
+          path: rust/target/release/playisland.exe
           if-no-files-found: error
 
   draft:

@@ -174,9 +174,10 @@ pub fn watch() {
 }
 /// closes it, if it is still the same program and still hangs
 pub fn end(x: &Hung) -> bool { unsafe {
-    use windows::Win32::System::Threading::*; let h = HWND(x.hwnd as _); if !IsHungAppWindow(h).as_bool() || pid(h) != x.pid { return false; }
-    let Ok(p) = OpenProcess(PROCESS_TERMINATE, false, x.pid) else { return false }; let ok = TerminateProcess(p, 1).is_ok(); let _ = CloseHandle(p); ok
+    let h = HWND(x.hwnd as _); if !IsHungAppWindow(h).as_bool() || pid(h) != x.pid { return false; }
+    stop(x.pid)
 } }
+pub fn stop(pid: u32) -> bool { unsafe { use windows::Win32::System::Threading::*; let Ok(p) = OpenProcess(PROCESS_TERMINATE, false, pid) else { return false }; let ok = TerminateProcess(p, 1).is_ok(); let _ = CloseHandle(p); ok } }
 /// seconds since the last key or mouse move
 pub fn idle() -> f64 { unsafe { use windows::Win32::UI::Input::KeyboardAndMouse::*; let mut i = LASTINPUTINFO { cbSize: 8, dwTime: 0 }; if !GetLastInputInfo(&mut i).as_bool() { return 0.0; } windows::Win32::System::SystemInformation::GetTickCount().wrapping_sub(i.dwTime) as f64 / 1000.0 } }
 
@@ -286,9 +287,9 @@ mod tests {
     }
     /// a real window that hangs, outside the screen, in a second copy of this test program: cargo test finds_a_hung_window -- --ignored
     #[test] #[ignore] fn finds_a_hung_window() {
-        if let Some(k) = std::env::var_os("FAKELOCK_HANG_TEST") { unsafe { if k == "show" { CreateWindowExW(WS_EX_TOPMOST, w!("STATIC"), w!("Hang test"), WS_OVERLAPPEDWINDOW | WS_VISIBLE, 600, 600, 300, 150, None, None, None, None).unwrap(); } else { CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("STATIC"), w!("Hang test"), WS_POPUP | WS_VISIBLE, -4000, 0, 50, 50, None, None, None, None).unwrap(); } } std::thread::sleep(Duration::from_secs(30)); return; }
-        let mut c = std::process::Command::new(std::env::current_exe().unwrap()); let mut p = c.args(["finds_a_hung_window", "--ignored"]).env("FAKELOCK_HANG_TEST", "1").stdout(std::process::Stdio::null()).spawn().unwrap(); let mut got = None; for _ in 0..40 { std::thread::sleep(Duration::from_millis(500)); got = hangs().filter(|h| pid(*h) == p.id()); if got.is_some() { break; } }
-        let Some(h) = got else { let _ = p.kill(); panic!("not found") }; let x = Hung { hwnd: h.0 as isize, pid: p.id(), name: program(&crate::sys::path_of(h)) }; assert!(x.name.starts_with("fakelock"), "{}", x.name); assert_eq!(program("C:\\Windows\\System32\\notepad.exe"), "Notepad");
+        if let Some(k) = std::env::var_os("PLAYISLAND_HANG_TEST") { unsafe { if k == "show" { CreateWindowExW(WS_EX_TOPMOST, w!("STATIC"), w!("Hang test"), WS_OVERLAPPEDWINDOW | WS_VISIBLE, 600, 600, 300, 150, None, None, None, None).unwrap(); } else { CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("STATIC"), w!("Hang test"), WS_POPUP | WS_VISIBLE, -4000, 0, 50, 50, None, None, None, None).unwrap(); } } std::thread::sleep(Duration::from_secs(30)); return; }
+        let mut c = std::process::Command::new(std::env::current_exe().unwrap()); let mut p = c.args(["finds_a_hung_window", "--ignored"]).env("PLAYISLAND_HANG_TEST", "1").stdout(std::process::Stdio::null()).spawn().unwrap(); let mut got = None; for _ in 0..40 { std::thread::sleep(Duration::from_millis(500)); got = hangs().filter(|h| pid(*h) == p.id()); if got.is_some() { break; } }
+        let Some(h) = got else { let _ = p.kill(); panic!("not found") }; let x = Hung { hwnd: h.0 as isize, pid: p.id(), name: program(&crate::sys::path_of(h)) }; assert!(x.name.starts_with("playisland"), "{}", x.name); assert_eq!(program("C:\\Windows\\System32\\notepad.exe"), "Notepad");
         assert!(!end(&Hung { pid: x.pid + 1, ..x.clone() }), "another program"); assert!(end(&x)); assert_eq!(p.wait().unwrap().code(), Some(1));
     }
     #[test] fn qr_has_its_corners() { let (n, v) = qr("https://example.com").unwrap(); assert_eq!(v.len(), n * n); assert!(v[0] && v[6] && !v[7] && v[n - 1]); assert!(qr(&"x".repeat(1000)).is_none()); }

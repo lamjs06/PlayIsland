@@ -205,7 +205,7 @@ partial class SettingsUi
     {
         if (tour == null || !tour.IsHitTestVisible) return; tour.IsHitTestVisible = false; style["tour"] = true; style["news"] = NewsOf; Save();
         if (page != null) ShowPage(page); var gone = tour;
-        Action end = () => { if (tourPlay != null) tourPlay.Remove(gone); tourPlay = null; if (film != null) film.Close(); film = null; ((Panel)gone.Parent).Children.Remove(gone); tour = null; if (!Sys.Off && Sys.LockPids().Count == 0) Sys.StartLock(); RefreshStatus(); };   // the search for a running copy is slow: after the fade
+        Action end = () => { if (tourPlay != null) tourPlay.Remove(gone); tourPlay = null; if (film != null) film.Close(); film = null; ((Panel)gone.Parent).Children.Remove(gone); tour = null; if (!Sys.Off && !Sys.Running()) Sys.StartLock(); RefreshStatus(); };   // the search for a running copy is slow: after the fade
         if (!Motion) { end(); return; }
         gone.RenderTransform = new ScaleTransform(1, 1); var a = new DoubleAnimation(1.06, TimeSpan.FromMilliseconds(380)) { EasingFunction = new CubicEase() }; gone.RenderTransform.BeginAnimation(ScaleTransform.ScaleXProperty, a); gone.RenderTransform.BeginAnimation(ScaleTransform.ScaleYProperty, a);
         var f = new DoubleAnimation(0, TimeSpan.FromMilliseconds(380)); f.Completed += delegate { end(); }; gone.BeginAnimation(UIElement.OpacityProperty, f);

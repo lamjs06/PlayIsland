@@ -149,7 +149,7 @@ partial class SettingsUi
         Link(c, "island", "Dynamic Island", 0, null); Link(c, "acts", "Activities", 0, null); Link(c, "look", "Lock Screen", 0, null);
 
         lockBtn = Btn("Lock now", () => { if (Sys.Off) { Say("Turn on Use PlayIsland first"); return; } if (Asked("lock")) Say("Locking..."); }, "Accent"); lockBtn.Margin = new Thickness(0);
-        runBtn = Btn("Restart", () => { if (Sys.LockPids().Count > 0) { Sys.StopLock(); Say("Restarting PlayIsland..."); } else Say("Starting PlayIsland..."); Sys.StartLock(); RefreshStatus(); });
+        runBtn = Btn("Restart", () => { if (Sys.Running()) { Sys.StopLock(); Say("Restarting PlayIsland..."); } else Say("Starting PlayIsland..."); Sys.StartLock(); RefreshStatus(); });
         var btns = HStack(lockBtn, runBtn); btns.Margin = new Thickness(0, 18, 0, 0); p.Children.Add(btns);
         navs["start"].Checked += delegate { UpdateHome(); };
     }
@@ -157,7 +157,9 @@ partial class SettingsUi
     {
         try
         {
-            System.Diagnostics.Process.Start("cmd.exe", "/c title Installing ffmpeg & winget install --id Gyan.FFmpeg -e --accept-source-agreements --accept-package-agreements & echo. & echo Done. Close this window and press Restart in PlayIsland. & pause");
+            // the installer of Windows shows its own window, which closes at the end. The island finds ffmpeg without a restart
+            var p = System.Diagnostics.Process.Start("winget.exe", "install --id Gyan.FFmpeg -e --source winget --accept-source-agreements --accept-package-agreements");
+            if (p != null) System.Threading.Tasks.Task.Run(() => { p.WaitForExit(); win.Dispatcher.BeginInvoke(new Action(RefreshStatus)); });
             Say("Installing ffmpeg in a new window...");
         }
         catch { System.Diagnostics.Process.Start("https://ffmpeg.org/download.html"); Say("Download ffmpeg and add it to PATH."); }
@@ -208,7 +210,7 @@ partial class SettingsUi
         Act(c, "reminders", "Reminders", "Press Ctrl + Alt + M and write, for example: call mom 6pm", On("reminders"), "Ctrl Alt M");
         Act(c, "duolingo", "Duolingo", "Every evening: how long the day still is for your lesson, until you press Done today", S("duolingo") == "True");
         if (S("duoAt") == "") style["duoAt"] = "20:00"; AddRow(c, "Duolingo starts at", null, Pills("duoAt", new[] { "18:00", "20:00", "21:00", "22:00" }));
-        AddRow(c, "Duolingo message", null, Btn("Preview", () => { if (Sys.LockPids().Count == 0) { Say("Start PlayIsland first"); return; } if (Asked("duoTry")) Say("Click the island to open it"); }));
+        AddRow(c, "Duolingo message", null, Btn("Preview", () => { if (!Sys.Running()) { Say("Start PlayIsland first"); return; } if (Asked("duoTry")) Say("Click the island to open it"); }));
         AddRow(c, "Your own figure", "Put PNG pictures with a clear background in this folder: happy, waits, bored, sad, angry and party. With only happy.png it stays the same all evening. Without pictures you see Pip.", Btn("Open folder", () => { System.IO.Directory.CreateDirectory(Sys.P("figure")); System.Diagnostics.Process.Start("explorer.exe", Sys.P("figure")); }));
         c = open("a-tools", "Tools");
         Act(c, "translate", "Translate", "Select text and press Ctrl + Alt + T. The text goes to Google Translate, only when you ask", On("translate"), "Ctrl Alt T");

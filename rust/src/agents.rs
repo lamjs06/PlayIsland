@@ -1,4 +1,4 @@
-//! Agent progress. Claude Code and Copilot run `FakeLock.exe --hook <name>` on each hook event; it writes one small JSON file.
+//! Agent progress. Claude Code and Copilot run `PlayIsland.exe --hook <name>` on each hook event; it writes one small JSON file.
 //! The app watches that folder.
 use crate::{events::*, model::*, util::*};
 use serde_json::{json, Value};
@@ -56,7 +56,7 @@ fn wants(d: &Value) -> Option<(String, String)> {
     let what = what.trim().chars().map(|c| if c == '\n' { '⏎' } else { c }).filter(|c| !c.is_control() && !matches!(*c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')).take(2000).collect();
     let at = base(d["cwd"].as_str().unwrap_or("").trim_end_matches(['/', '\\'])); let t = t.trim_start_matches("mcp__").replace("__", "  "); Some((if at.is_empty() { t } else { format!("{t}  ·  {at}") }, what))
 }
-const PIPE: &str = r"\\.\pipe\FakeLockAsk";
+const PIPE: &str = r"\\.\pipe\PlayIslandAsk";
 /// asks the lock screen. None: the fake lock is not up, or it was opened first. Then Claude's own question decides
 fn ask_lock(d: &Value) -> Option<bool> {
     let (tool, what) = wants(d)?; let mut f = std::fs::OpenOptions::new().read(true).write(true).open(PIPE).ok()?; writeln!(f, "{}", json!({ "tool": tool, "what": what })).ok()?;
@@ -68,7 +68,7 @@ pub fn answer(id: u32, ok: Option<bool>) { if let Some(t) = waiting().hold().rem
 /// shortcut: a question that came before the lock has no button, because its hook already left; keep the hooks waiting when that is missed
 pub fn serve() {
     small_thread("asks", || { let mut first = FILE_FLAG_FIRST_PIPE_INSTANCE; loop { unsafe {
-        let h = CreateNamedPipeW(w!(r"\\.\pipe\FakeLockAsk"), PIPE_ACCESS_DUPLEX | first, PIPE_TYPE_BYTE | PIPE_REJECT_REMOTE_CLIENTS, PIPE_UNLIMITED_INSTANCES, 4096, 65536, 0, None);
+        let h = CreateNamedPipeW(w!(r"\\.\pipe\PlayIslandAsk"), PIPE_ACCESS_DUPLEX | first, PIPE_TYPE_BYTE | PIPE_REJECT_REMOTE_CLIENTS, PIPE_UNLIMITED_INSTANCES, 4096, 65536, 0, None);
         if h.is_invalid() { log("asks: the pipe is taken"); return; } first = FILE_FLAGS_AND_ATTRIBUTES(0);
         if ConnectNamedPipe(h, None).is_err() && GetLastError() != ERROR_PIPE_CONNECTED { let _ = CloseHandle(h); continue; }
         if !crate::sys::LOCKED.load(Relaxed) { let _ = CloseHandle(h); continue; } let h = h.0 as isize; small_thread("ask", move || one(h));
@@ -85,11 +85,11 @@ fn one(h: isize) {
 pub fn approve(on: bool) {
     let p = std::path::PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default()).join(".claude").join("settings.json"); let Some(mut v) = read_json(&p) else { return log("approve: settings.json could not be read; nothing changed") };
     if !approve_entry(&mut v, on, &std::env::current_exe().unwrap_or_default().to_string_lossy().replace('\\', "/")) { return log("approve: nothing to change"); }
-    let t = p.with_extension("json.fakelock-tmp"); let ok = std::fs::copy(&p, p.with_file_name(format!("settings.json.before-approve-{:.0}", unix()))).is_ok() && serde_json::to_string_pretty(&v).map_or(false, |s| std::fs::write(&t, s).is_ok()) && std::fs::rename(&t, &p).is_ok();
+    let t = p.with_extension("json.playisland-tmp"); let ok = std::fs::copy(&p, p.with_file_name(format!("settings.json.before-approve-{:.0}", unix()))).is_ok() && serde_json::to_string_pretty(&v).map_or(false, |s| std::fs::write(&t, s).is_ok()) && std::fs::rename(&t, &p).is_ok();
     log(&format!("approve {}: {}", if on { "on" } else { "off" }, if ok { "done" } else { "failed" }));
 }
 fn approve_entry(v: &mut Value, on: bool, exe: &str) -> bool {
-    let ours = |m: &Value| m["hooks"].as_array().map_or(false, |h| h.iter().any(|h| h["command"].as_str().map_or(false, |c| c.contains("FakeLockR.exe"))));
+    let ours = |m: &Value| m["hooks"].as_array().map_or(false, |h| h.iter().any(|h| h["command"].as_str().map_or(false, |c| c.contains("PlayIslandCore.exe") || c.contains(crate::util::old::EXE))));
     if !v.is_object() || (!v["hooks"].is_null() && !v["hooks"].is_object()) { return false; } let had = v["hooks"]["PermissionRequest"].as_array().map_or(false, |a| a.iter().any(ours)); if had == on { return false; }
     let list = &mut v["hooks"]["PermissionRequest"]; if on { if !list.is_array() { *list = json!([]); } list.as_array_mut().unwrap().push(json!({ "hooks": [{ "type": "command", "command": format!("\"{exe}\" --hook claude"), "timeout": 3600 }] })); }
     else { list.as_array_mut().unwrap().retain(|m| !ours(m)); if list.as_array().unwrap().is_empty() { v["hooks"].as_object_mut().unwrap().remove("PermissionRequest"); } } true
@@ -143,10 +143,30 @@ pub fn read() -> Vec<Agent> {
 }
 pub fn start() { let _ = std::fs::create_dir_all(agents_dir()); send(Ev::Agents(read())); watch_dir(agents_dir(), false, 60, || send(Ev::Agents(read()))); }
 /// Copilot's and Antigravity's limits, asked only when the page opens
-pub fn refresh_usage() { let _ = hidden(std::process::Command::new("powershell.exe").args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(data_dir().join("agents").join("agent-usage.ps1")).arg("-Dir").arg(agents_dir())).spawn(); }
+pub fn refresh_usage() {
+    static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false); use std::sync::atomic::Ordering::SeqCst; if BUSY.swap(true, SeqCst) { return; }
+    small_thread("usage", || { for (name, rows) in [("copilot", copilot()), ("antigravity", antigravity())] { if let Some(r) = rows.filter(|r| !r.is_empty()) { let (t, f) = (agents_dir().join(format!("{name}-usage.tmp")), agents_dir().join(format!("{name}-usage.json"))); let _ = std::fs::write(&t, json!({ "rows": r }).to_string()).and_then(|_| std::fs::rename(&t, &f)); } } BUSY.store(false, SeqCst); });
+}
+/// the premium requests of the plan, through the sign-in of GitHub's own program `gh`
+fn copilot() -> Option<Vec<Value>> { let r = run_for(std::process::Command::new("gh").args(["api", "copilot_internal/user"]), 15).ok().filter(|r| r.ok)?; Some(copilot_rows(&serde_json::from_str(&r.out).ok()?)) }
+fn copilot_rows(v: &Value) -> Vec<Value> { [("premium_interactions", "Premium"), ("chat", "Chat"), ("completions", "Code")].iter().filter_map(|(k, l)| { let q = &v["quota_snapshots"][k]; if q["unlimited"] == true { return None; } Some(json!({ "label": l, "left": q["percent_remaining"].as_f64()? })) }).collect() }
+/// the quota page of Antigravity, from its own server on this PC. The newest file whose program still runs has the port and the key
+fn antigravity() -> Option<Vec<Value>> {
+    let d = std::path::PathBuf::from(std::env::var("USERPROFILE").ok()?).join(".gemini").join("antigravity").join("daemon"); let mut all: Vec<_> = std::fs::read_dir(d).ok()?.flatten().filter(|f| { let n = f.file_name().to_string_lossy().to_string(); n.starts_with("hub_") && n.ends_with(".json") }).filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f.path()))).collect(); all.sort(); let run = crate::sys::processes();
+    let hub = all.iter().rev().filter_map(|f| read_json(&f.1)).find(|h| h["pid"].as_u64().map_or(false, |p| run.iter().any(|r| r.0 as u64 == p)))?; let port = u16::try_from(hub["httpPort"].as_u64()?).ok()?;
+    let r = ureq::post(&format!("http://127.0.0.1:{port}/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary")).timeout(std::time::Duration::from_secs(5)).set("x-codeium-csrf-token", hub["csrfToken"].as_str()?).set("Content-Type", "application/json").send_string("{}").ok()?;
+    let mut s = String::new(); r.into_reader().take(1 << 20).read_to_string(&mut s).ok()?; Some(antigravity_rows(&serde_json::from_str(&s).ok()?))
+}
+fn antigravity_rows(v: &Value) -> Vec<Value> { v["response"]["groups"].as_array().into_iter().flatten().flat_map(|g| g["buckets"].as_array().into_iter().flatten()).filter(|b| b["disabled"] != true).filter_map(|b| { let n = b["displayName"].as_str().filter(|n| !n.is_empty())?; /* the column is narrow */ let l = if n.chars().count() > 11 { format!("{}…", n.chars().take(10).collect::<String>()) } else { n.into() }; Some(json!({ "label": l, "left": 100.0 * b["remainingFraction"].as_f64().unwrap_or(0.0) })) }).collect() }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn reads_the_limits_of_copilot_and_antigravity() {
+        let v = json!({ "quota_snapshots": { "premium_interactions": { "percent_remaining": 42.5, "unlimited": false }, "chat": { "unlimited": true, "percent_remaining": 100 }, "completions": { "percent_remaining": null } } }); assert_eq!(copilot_rows(&v), [json!({ "label": "Premium", "left": 42.5 })]); assert!(copilot_rows(&json!([1])).is_empty());
+        let v = json!({ "response": { "groups": [{ "buckets": [{ "displayName": "Gemini 3 Pro High", "remainingFraction": 0.25 }, { "displayName": "Old", "disabled": true }, { "displayName": "Claude" }, {}] }, {}] } }); assert_eq!(antigravity_rows(&v), [json!({ "label": "Gemini 3 P…", "left": 25.0 }), json!({ "label": "Claude", "left": 0.0 })]); assert!(antigravity_rows(&Value::Null).is_empty());
+    }
+    /// asks the real ones: cargo test real_usage -- --ignored --nocapture
+    #[test] #[ignore] fn real_usage() { let t = std::time::Instant::now(); println!("copilot {:?} antigravity {:?} in {} ms", copilot(), antigravity(), t.elapsed().as_millis()); }
     #[test] fn tokens_are_counted_once() {
         let l = |id: &str, a: u64, o: u64| json!({ "type": "assistant", "message": { "id": id, "usage": { "input_tokens": a, "cache_read_input_tokens": 1000, "output_tokens": o } } }).to_string() + "\n";
         let mut s = l("a", 5, 1) + "{\"type\":\"user\",\"text\":\"\\\"usage\\\"\"}\n" + &l("a", 5, 9) + "{\"half"; let v = count(&Value::Null, &mut std::io::Cursor::new(&s)).unwrap(); assert_eq!(v["n"], 1014);
@@ -175,7 +195,7 @@ mod tests {
     }
     #[test] fn the_approve_entry_comes_and_goes() {
         let start = json!({ "model": "x", "hooks": { "Stop": [{ "hooks": [{ "type": "command", "command": "mine" }] }], "PermissionRequest": [{ "hooks": [{ "type": "command", "command": "mine" }] }] } }); let mut v = start.clone();
-        assert!(approve_entry(&mut v, true, "C:/x/FakeLockR.exe") && !approve_entry(&mut v, true, "C:/x/FakeLockR.exe")); assert_eq!(v["hooks"]["PermissionRequest"][1]["hooks"][0]["command"], "\"C:/x/FakeLockR.exe\" --hook claude"); assert!(approve_entry(&mut v, false, "")); assert_eq!(v, start);
-        let mut e = json!({}); assert!(approve_entry(&mut e, true, "C:/x/FakeLockR.exe")); assert!(approve_entry(&mut e, false, "")); assert_eq!(e, json!({ "hooks": {} }));
+        assert!(approve_entry(&mut v, true, "C:/x/PlayIslandCore.exe") && !approve_entry(&mut v, true, "C:/x/PlayIslandCore.exe")); assert_eq!(v["hooks"]["PermissionRequest"][1]["hooks"][0]["command"], "\"C:/x/PlayIslandCore.exe\" --hook claude"); assert!(approve_entry(&mut v, false, "")); assert_eq!(v, start);
+        let mut e = json!({}); assert!(approve_entry(&mut e, true, "C:/x/PlayIslandCore.exe")); assert!(approve_entry(&mut e, false, "")); assert_eq!(e, json!({ "hooks": {} }));
     }
 }

@@ -43,6 +43,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & .\tests\music-state.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\tests\migrate.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Parse PowerShell scripts
         shell: powershell
         run: |
@@ -82,10 +84,15 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build installer executable
         shell: powershell
-        run: .\installer\build.ps1 -Version '0.0.0-ci'
+        run: .\installer\build.ps1 -Version '9.9.9'
       - name: Confirm executable
         shell: powershell
         run: |
           $exe = Get-Item -LiteralPath .\dist\PlayIsland.exe
           if ($exe.Length -lt 5MB) { throw "Built executable is unexpectedly small: $($exe.Length) bytes" }
           Write-Host "Built $($exe.FullName) ($($exe.Length) bytes)"
+      # Installs the published 2.1.0, uses it and updates it: the settings, the password and the face must come along
+      - name: Update from 2.1.0
+        shell: powershell
+        timeout-minutes: 10
+        run: .\tests\upgrade.ps1 -New .\dist\PlayIsland.exe

@@ -9,7 +9,7 @@ const NOW: &str = "pbkdf2-sha256"; const ROUNDS: u64 = 600_000;
 fn derive(alg: &str, pw: &str, salt: &[u8], n: u64) -> Option<[u8; 32]> { let mut o = [0u8; 32]; let h = match alg { NOW => BCRYPT_HMAC_SHA256_ALG_HANDLE, "pbkdf2-sha1" => BCRYPT_HMAC_SHA1_ALG_HANDLE, _ => return None }; unsafe { BCryptDeriveKeyPBKDF2(h, Some(pw.as_bytes()), Some(salt), n, &mut o, 0) }.is_ok().then_some(o) }
 fn hash(pw: &str) -> Option<String> { let mut salt = [0u8; 16]; unsafe { BCryptGenRandom(None, &mut salt, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }.ok().ok()?; Some(format!("{NOW}${ROUNDS}${}${}", crate::connect::b64(&salt), crate::connect::b64(&derive(NOW, pw, &salt, ROUNDS)?))) }
 /// Settings and this app change password.txt one after the other, never both at once. None: the other one took too long
-fn turn<T>(f: impl FnOnce() -> T) -> Option<T> { unsafe { let m = CreateMutexW(None, false, w!("Local\\FakeLockPassword")).ok()?; let r = WaitForSingleObject(m, 5000); let v = (r == WAIT_OBJECT_0 || r == WAIT_ABANDONED).then(|| { let v = f(); let _ = ReleaseMutex(m); v }); let _ = CloseHandle(m); v } }
+fn turn<T>(f: impl FnOnce() -> T) -> Option<T> { unsafe { let m = CreateMutexW(None, false, w!("Local\\PlayIslandPassword")).ok()?; let r = WaitForSingleObject(m, 5000); let v = (r == WAIT_OBJECT_0 || r == WAIT_ABANDONED).then(|| { let v = f(); let _ = ReleaseMutex(m); v }); let _ = CloseHandle(m); v } }
 /// `pw` was right for `old`: the file gets the format of today, unless it was changed in the meantime. It is on the disk before it takes the place of the old one
 fn renew(f: &std::path::Path, pw: &str, old: &str) -> bool {
     let t = f.with_extension("tmp"); let Some(h) = hash(pw).filter(|h| verify(pw, h)) else { return false }; let put = || -> std::io::Result<()> { use std::io::Write; let mut o = std::fs::File::create(&t)?; o.write_all(h.as_bytes())?; o.sync_all()?; drop(o); std::fs::rename(&t, f) };
@@ -45,24 +45,24 @@ fn pick(want: &str, have: &[String], old: &str) -> String { if want.is_empty() |
 #[cfg(test)]
 #[test] fn the_first_camera_without_a_choice() { let h = ["USB Cam".to_string(), "Other".to_string()]; let o = "Integrated Camera"; assert_eq!(pick("", &h, o), "USB Cam"); assert_eq!(pick(o, &h, o), "USB Cam"); assert_eq!(pick("OBS", &h, o), "OBS"); assert_eq!(pick("", &[], o), o); assert_eq!(pick(o, &[o.into(), "B".into()], o), o); }
 /// Face ID: the tested C# engine in its own small process, alive only while it looks
-pub struct Face(std::process::Child);
+pub struct Face(Option<std::process::Child>);
 impl Face {
     pub fn enrolled() -> bool { data_dir().join("face.dat").exists() && data_dir().join("FaceHelper.exe").exists() }
     pub fn start(camera: &str) -> Option<Face> {
         let mut c = hidden(std::process::Command::new(data_dir().join("FaceHelper.exe")).arg(data_dir()).arg(camera)).stdout(std::process::Stdio::piped()).stdin(std::process::Stdio::piped()).spawn().ok()?;
-        let o = c.stdout.take()?; small_thread("face", move || { use std::io::BufRead; for l in std::io::BufReader::new(o).lines().map_while(|l| l.ok()) { if let Some(s) = l.strip_prefix("state ").and_then(|s| s.trim().parse().ok()) { send(Ev::Face(s)); } else { log(&format!("face: {l}")); } } }); Some(Face(c))
+        let o = c.stdout.take()?; small_thread("face", move || { use std::io::BufRead; for l in std::io::BufReader::new(o).lines().map_while(|l| l.ok()) { if let Some(s) = l.strip_prefix("state ").and_then(|s| s.trim().parse().ok()) { send(Ev::Face(s)); } else { log(&format!("face: {l}")); } } }); Some(Face(Some(c)))
     }
     /// setup: the helper sends the camera picture and how far it is, as records of one size
     pub fn enroll(camera: &str) -> Option<Face> {
         let mut c = hidden(std::process::Command::new(data_dir().join("FaceHelper.exe")).arg(data_dir()).arg(camera).arg("enroll")).stdout(std::process::Stdio::piped()).stdin(std::process::Stdio::piped()).spawn().ok()?;
-        let mut o = c.stdout.take()?; small_thread("enroll", move || { use std::io::Read; let mut b = vec![0u8; 4 + SIDE * SIDE * 4]; while o.read_exact(&mut b).is_ok() { send(Ev::Enroll(b[0], b[1], b[2] != 0, b[4..].to_vec())); if matches!(b[0], 5 | 9) { return; } } send(Ev::Enroll(9, 0, false, vec![])); }); Some(Face(c))
+        let mut o = c.stdout.take()?; small_thread("enroll", move || { use std::io::Read; let mut b = vec![0u8; 4 + SIDE * SIDE * 4]; while o.read_exact(&mut b).is_ok() { send(Ev::Enroll(b[0], b[1], b[2] != 0, b[4..].to_vec())); if matches!(b[0], 5 | 9) { return; } } send(Ev::Enroll(9, 0, false, vec![])); }); Some(Face(Some(c)))
     }
 }
 /// width and height of the setup picture
 pub const SIDE: usize = 270;
 impl Face { /// the right password after a miss: the engine remembers this look
-    pub fn learn(&mut self) { use std::io::Write; if let Some(i) = &mut self.0.stdin { let _ = i.write_all(b"l"); let _ = i.flush(); } } }
-impl Drop for Face { fn drop(&mut self) { drop(self.0.stdin.take()); let mut c = std::mem::replace(&mut self.0, match hidden(&mut std::process::Command::new("cmd.exe").args(["/c", "exit"])).spawn() { Ok(c) => c, Err(_) => return }); small_thread("face-end", move || { for _ in 0..20 { if matches!(c.try_wait(), Ok(Some(_))) { return; } std::thread::sleep(std::time::Duration::from_millis(100)); } let _ = c.kill(); }); } }
+    pub fn learn(&mut self) { use std::io::Write; if let Some(i) = self.0.as_mut().and_then(|c| c.stdin.as_mut()) { let _ = i.write_all(b"l"); let _ = i.flush(); } } }
+impl Drop for Face { fn drop(&mut self) { let Some(mut c) = self.0.take() else { return }; drop(c.stdin.take()); small_thread("face-end", move || { for _ in 0..20 { if matches!(c.try_wait(), Ok(Some(_))) { return; } std::thread::sleep(std::time::Duration::from_millis(100)); } let _ = c.kill(); }); } }
 #[cfg(test)]
 mod tests {
     use super::*;

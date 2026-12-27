@@ -1,4 +1,4 @@
-//! The timelines of the first FakeLock (lock.ps1), with its own curves (winl.cs), so every old animation moves exactly as before.
+//! The timelines of the first PlayIsland (lock.ps1), with its own curves (winl.cs), so every old animation moves exactly as before.
 //! A timeline is a list of (milliseconds, value, curve into this value). It has no state: the same time gives the same picture.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum E { Lin, /// about 2 % overshoot

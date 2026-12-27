@@ -99,9 +99,9 @@ unsafe fn id_list(p: &std::path::Path) -> Option<*mut windows::Win32::UI::Shell:
 pub fn run(o: Opts) -> Result<()> { unsafe {
     let t0 = Instant::now(); let _ = START.set(t0); let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); let _ = OleInitialize(None);
     let rx = channel(); let inst: HINSTANCE = GetModuleHandleW(None)?.into();
-    RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: inst, lpszClassName: w!("FakeLockWindow"), ..Default::default() });
-    let mk = |ex: WINDOW_EX_STYLE, n: PCWSTR| CreateWindowExW(ex | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, w!("FakeLockWindow"), n, WS_POPUP, 0, 0, 10, 10, None, None, inst, None);
-    let lockw = mk(WS_EX_NOREDIRECTIONBITMAP, w!("FakeLock"))?; let vis = mk(WS_EX_NOREDIRECTIONBITMAP | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE, w!("FakeLock Island"))?; let inp = mk(WS_EX_LAYERED | WS_EX_NOACTIVATE, w!("FakeLock Input"))?;
+    RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: inst, lpszClassName: w!("PlayIslandWindow"), ..Default::default() });
+    let mk = |ex: WINDOW_EX_STYLE, n: PCWSTR| CreateWindowExW(ex | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, w!("PlayIslandWindow"), n, WS_POPUP, 0, 0, 10, 10, None, None, inst, None);
+    let lockw = mk(WS_EX_NOREDIRECTIONBITMAP, w!("PlayIsland"))?; let vis = mk(WS_EX_NOREDIRECTIONBITMAP | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE, w!("PlayIsland Island"))?; let inp = mk(WS_EX_LAYERED | WS_EX_NOACTIVATE, w!("PlayIsland Input"))?;
     // no input method on the lock: a Chinese keyboard would keep the letters for itself
     let _ = windows::Win32::UI::Input::Ime::ImmAssociateContext(lockw, windows::Win32::UI::Input::Ime::HIMC::default());
     SetLayeredWindowAttributes(vis, COLORREF(0), 255, LWA_ALPHA)?; SetLayeredWindowAttributes(inp, COLORREF(0), 1, LWA_ALPHA)?; MAIN.store(vis.0 as isize, Relaxed);
@@ -118,10 +118,10 @@ pub fn run(o: Opts) -> Result<()> { unsafe {
     SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(front), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS); follow(GetForegroundWindow());
     let _ = windows::Win32::System::Recovery::RegisterApplicationRestart(w!("--restarted"), windows::Win32::System::Recovery::REGISTER_APPLICATION_RESTART_FLAGS(0));
     a.show_island(true); APP.with(|c| *c.borrow_mut() = Some(a)); crate::discord::tidy(&data_dir());
-    if o.bench.is_none() { sys::keys(); sys::language(); crate::lenovo::start(); crate::mouse::start(); } sys::volume(); sys::privacy(); if o.bench.is_none() { crate::agents::serve(); } if std::env::var_os("FAKELOCK_NOMEDIA").is_none() { media::start(t0); } crate::agents::start(); sys::toasts(); sys::bluetooth(); sys::downloads(); sys::quick_share(); sys::windows_shown(); sys::network(); if o.bench.is_none() { crate::needs::watch(); } online::weather(); online::calendar(); if o.bench.is_none() { online::updates(); }
+    if o.bench.is_none() { sys::keys(); sys::language(); crate::lenovo::start(); crate::mouse::start(); } sys::volume(); sys::privacy(); if o.bench.is_none() { crate::agents::serve(); } if std::env::var_os("PLAYISLAND_NOMEDIA").is_none() { media::start(t0); } crate::agents::start(); sys::toasts(); sys::bluetooth(); sys::downloads(); sys::quick_share(); sys::windows_shown(); sys::network(); if o.bench.is_none() { crate::needs::watch(); } online::weather(); online::calendar(); if o.bench.is_none() { online::updates(); }
     watch_dir(data_dir(), false, 120, || { if data_dir().join("request.txt").exists() || STYLE.swap(style_time(), Relaxed) != style_time() { send(Ev::Key(Key::Saved)); } }); STYLE.store(style_time(), Relaxed);
     log(&format!("ready after {} ms", t0.elapsed().as_millis()));
-    if let Some(k) = std::env::var_os("FAKELOCK_HANG") { if k == "panic" { panic!("test: crash on purpose"); } log("test: hanging on purpose"); loop { std::thread::sleep(Duration::from_secs(60)); } }
+    if let Some(k) = std::env::var_os("PLAYISLAND_HANG") { if k == "panic" { panic!("test: crash on purpose"); } log("test: hanging on purpose"); loop { std::thread::sleep(Duration::from_secs(60)); } }
     let mut bench = o.bench.map(|b| Bench { out: b, at: 2.5, step: 0, rows: String::new() });
     loop {
         let mut msg = MSG::default(); while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() { if msg.message == WM_QUIT { return Ok(()); } let _ = TranslateMessage(&msg); DispatchMessageW(&msg); }
@@ -190,7 +190,7 @@ struct Bench { out: String, at: f64, step: usize, rows: String }
 impl Bench { fn run(&mut self, a: &mut App) {
     // self-driven open/close, for the frame-time check; the second round comes after the Home page was changed and the island was away for a moment
     if a.m.now < self.at { return; } let v = [View::Home, View::Music, View::Grid, View::Music, View::Stats, View::Music, View::Calendar, View::Music]; let n = v.len() + 1; let (round, k) = (self.step / n, self.step % n);
-    if k == 0 { a.frames.clear(); a.slow.clear(); if round == 1 { if data_dir().join("FakeLock.exe").exists() { a.act(Act::EditHome, 0.0); self.at = a.m.now + 6.0; self.step += 1; return; } let _ = std::fs::write(data_dir().join("style.json"), r#"{"home":["player","stats","notes"]}"#); a.settings(); a.show_island(false); a.full = true; } }
+    if k == 0 { a.frames.clear(); a.slow.clear(); if round == 1 { if data_dir().join("PlayIsland.exe").exists() { a.act(Act::EditHome, 0.0); self.at = a.m.now + 6.0; self.step += 1; return; } let _ = std::fs::write(data_dir().join("style.json"), r#"{"home":["player","stats","notes"]}"#); a.settings(); a.show_island(false); a.full = true; } }
     if k == 0 && round == 1 && a.full { a.full = false; a.show_island(true); self.at = a.m.now + 0.5; self.step += 1; return; }
     if round > 1 { let _ = std::fs::write(&self.out, &self.rows); unsafe { PostQuitMessage(0); } self.at = 1e9; return; }
     if k < v.len() { a.i.go(v[k], &a.m); a.opened = v[k].big().then_some(v[k]); a.dirty = true; a.leave = None; self.step += 1; self.at = a.m.now + 0.9; }
@@ -198,7 +198,7 @@ impl Bench { fn run(&mut self, a: &mut App) {
 } }
 impl App {
     fn new(g: Gfx, rx: std::sync::mpsc::Receiver<Ev>, t0: Instant, style: serde_json::Value, geo: Geo, (vis, inp, lockw): (HWND, HWND, HWND), demo: Option<f64>) -> App {
-        App { pics: None, top_at: 0.0, tops: 0, lifted: None, pair: false, asked: String::new(), slow: vec![], keep: None, sending: None, look_on: false, hush: 0.0, held: None, spot: Default::default(), pick: 0, slow_until: 0.0, no_script: false, sent_at: None, g, rx, t0, m: Model::default(), i: Island::new(), l: Lock::new(), style, geo, vis, inp, lockw, blanks: vec![], isurf: None, see: None, see_at: 0.0, shot_at: 0.0, hit: RECT::default(), newer: None, blur: None, lsurf: None, engine: None, glass: None, rect: RECT::default(), moving: false, last: t0, dirty: true, locked: false, full: false, leave: None, down: None, clear: 0.0, look_at: 0.0, trim: Some(6.0), wall_stamp: String::new(), art: None, face: None, opened: None, rec: None, muted: sys::get_volume().map(|v| v.1), power0: (false, false), real: None, low: 0, demo, grab: None, then_music: false, goal: None, ask: 0.0, frames: vec![], quiet: None, paused_at: 0.0, rest: None, wheel: 0.0, chime: 0.0, track: false, miss: false, review: false, broken: std::env::var("FAKELOCK_GLASS_BREAK").ok().and_then(|s| s.parse().ok()), relook: None, tuck: Tuck { up: Spring::at(0.0), under: false, out: 4.0, check: Some(0.0), peek: None, last: (View::Idle, String::new()) }, stat: std::env::var_os("FAKELOCK_STATS").map(|_| ([0; 3], 0.0)), nonces: HashMap::new(), back: None, half: 0, look_s: 0.0, work: 0.0, rang: 0, joined: vec![], hello: None }
+        App { pics: None, top_at: 0.0, tops: 0, lifted: None, pair: false, asked: String::new(), slow: vec![], keep: None, sending: None, look_on: false, hush: 0.0, held: None, spot: Default::default(), pick: 0, slow_until: 0.0, no_script: false, sent_at: None, g, rx, t0, m: Model::default(), i: Island::new(), l: Lock::new(), style, geo, vis, inp, lockw, blanks: vec![], isurf: None, see: None, see_at: 0.0, shot_at: 0.0, hit: RECT::default(), newer: None, blur: None, lsurf: None, engine: None, glass: None, rect: RECT::default(), moving: false, last: t0, dirty: true, locked: false, full: false, leave: None, down: None, clear: 0.0, look_at: 0.0, trim: Some(6.0), wall_stamp: String::new(), art: None, face: None, opened: None, rec: None, muted: sys::get_volume().map(|v| v.1), power0: (false, false), real: None, low: 0, demo, grab: None, then_music: false, goal: None, ask: 0.0, frames: vec![], quiet: None, paused_at: 0.0, rest: None, wheel: 0.0, chime: 0.0, track: false, miss: false, review: false, broken: std::env::var("PLAYISLAND_GLASS_BREAK").ok().and_then(|s| s.parse().ok()), relook: None, tuck: Tuck { up: Spring::at(0.0), under: false, out: 4.0, check: Some(0.0), peek: None, last: (View::Idle, String::new()) }, stat: std::env::var_os("PLAYISLAND_STATS").map(|_| ([0; 3], 0.0)), nonces: HashMap::new(), back: None, half: 0, look_s: 0.0, work: 0.0, rang: 0, joined: vec![], hello: None }
     }
     fn on(&self, k: &str, d: bool) -> bool { if k == "glass" && PLAIN.load(Relaxed) { return false; } self.style["enabled"].as_bool().unwrap_or(true) && self.style[k].as_bool().unwrap_or(d) }
     fn clock(&mut self) { let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }; self.m.clock = Clock { y: t.wYear as i32, mo: t.wMonth as u32, d: t.wDay as u32, h: t.wHour as u32, mi: t.wMinute as u32, s: t.wSecond as u32, wd: (t.wDayOfWeek as u32 + 6) % 7 }; self.m.unix = unix() as i64; }
@@ -242,7 +242,7 @@ impl App {
     fn stay_on_top(&mut self, now: f64) { if now < self.top_at { return; } self.top_at = now + 4.0; if !self.locked && !self.full { self.measure(); /* WacOS can start or end after us */ } if self.locked || self.full || !self.on("notch", true) || !(sys::bar_over(self.vis, self.geo.mon) || sys::bar_over(self.inp, self.geo.mon)) { return; }
         self.tops += 1; if self.tops < 20 || self.tops % 100 == 0 { log(&format!("a bar lay over the island ({}): back on top", self.tops)); } unsafe { for h in [self.vis, self.inp] { let _ = SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } } self.top_at = now + 1.0; }
     /// the window where you arrange Home needs a picture of every widget: one in each turn, together they take a fifth of a second. Then it opens
-    fn widget_pictures(&mut self) { let Some(i) = self.pics else { return }; let more = crate::tools::picture(&self.g, &self.m, &data_dir().join("widgets"), i).unwrap_or_else(|e| { log(&format!("pictures of the widgets: {e}")); false }); self.pics = more.then_some(i + 1); if !more { std::thread::spawn(|| { let _ = std::process::Command::new(data_dir().join("FakeLock.exe")).arg("--home").spawn().map_err(|e| log(&format!("the Home editor did not start: {e}"))); }); } }
+    fn widget_pictures(&mut self) { let Some(i) = self.pics else { return }; let more = crate::tools::picture(&self.g, &self.m, &data_dir().join("widgets"), i).unwrap_or_else(|e| { log(&format!("pictures of the widgets: {e}")); false }); self.pics = more.then_some(i + 1); if !more { std::thread::spawn(|| { let _ = std::process::Command::new(data_dir().join("PlayIsland.exe")).arg("--home").spawn().map_err(|e| log(&format!("the Home editor did not start: {e}"))); }); } }
     /// where the top of the pill is now; the balls beside it go along
     fn top(&self) -> f32 { self.geo.top - self.tuck.up.x as f32 * (self.geo.top + 1.6 * self.geo.u) }
     fn next(&self, now: f64, tick: f64) -> f64 { let mut t = tick; for d in [(!self.locked && !self.full).then_some(self.top_at), self.pics.map(|_| now), self.leave, self.keep, self.sent_at, self.m.x.wipe.end, (self.m.x.tr.grab > 0.0).then_some(self.m.x.tr.grab), self.m.code.as_ref().map(|c| c.1), self.m.reminders.iter().find(|r| r.at > self.m.unix).map(|r| now + r.at as f64 - unix() + 0.01), self.relook, self.tuck.check, self.tuck.peek.map(|_| now + 0.05), (self.tuck.under && self.tuck.up.to == 0.0 && self.tuck.out > now).then_some(self.tuck.out), self.m.note.as_ref().map(|n| n.until), self.trim, self.grab, self.goal.as_ref().map(|g| g.2), self.unlocked(), self.quiet, self.demo, self.face.as_ref().map(|f| f.1), self.m.enroll.as_ref().map(|e| e.end.map_or(e.at + 45.0, |x| { let t = x.1 + if x.0 { 2.5 } else { 1.3 }; if self.m.now < t { t } else { t + 0.8 } } + 0.001)), self.m.timer.map(|t| t.0), self.m.call.as_ref().filter(|c| c.phase != Phase::Active).map(|c| c.since + if c.phase == Phase::Ended { 2.2 } else { 45.0 }), self.m.progs.iter().filter(|p| p.done).map(|p| p.at + done(p, !self.m.x.got.is_empty())).reduce(f64::min), self.m.progs.iter().filter(|p| p.done).map(|p| p.at + 0.52).filter(|t| *t > now).reduce(f64::min), self.m.fold, self.m.toast, self.m.glance.filter(|_| self.glancing()).map(|g| g.2 + crate::glance::STAY), self.rest, self.hello, self.m.timer_done.map(|_| self.chime)].into_iter().flatten() { t = t.min(d - now); } t.max(0.002) }
@@ -590,7 +590,7 @@ impl App {
     } }
     fn check_full(&mut self) { unsafe {
         let h = GetForegroundWindow(); let mut r = RECT::default(); let m = self.geo.mon; let (mut c, _) = ([0u16; 64], 0); let n = GetClassNameW(h, &mut c); let c = String::from_utf16_lossy(&c[..n as usize]);
-        let f = !h.0.is_null() && GetWindowRect(h, &mut r).is_ok() && r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom && !matches!(c.as_str(), "Progman" | "WorkerW") && !c.starts_with("Shell") && !c.starts_with("FakeLock") && IsWindowVisible(h).as_bool() && GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION.0 != WS_CAPTION.0 && !sys::is_desktop(&sys::exe_of(h));
+        let f = !h.0.is_null() && GetWindowRect(h, &mut r).is_ok() && r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom && !matches!(c.as_str(), "Progman" | "WorkerW") && !c.starts_with("Shell") && !c.starts_with("PlayIsland") && IsWindowVisible(h).as_bool() && GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION.0 != WS_CAPTION.0 && !sys::is_desktop(&sys::exe_of(h));
         if f != self.full { self.full = f; log(&if f { format!("fullscreen: {} covers the screen, the island waits", sys::exe_of(h)) } else { "fullscreen: over, the island is back".into() }); if !self.locked { self.show_island(!f); } self.trim = f.then_some(self.m.now + 20.0); }
     } }
 
@@ -606,7 +606,7 @@ impl App {
         let Ok(c) = self.g.ctx() else { return }; let (w, h) = (self.geo.mon.right as u32, self.geo.mon.bottom as u32); let Some((src, dir, stamp)) = self.wall_file() else { return };
         if self.l.wall.is_none() || self.wall_stamp != stamp {
             let ok = std::fs::read_to_string(dir.join("wall.txt")).map_or(false, |s| s == stamp); let hit = ok.then(|| self.g.load(&c, &dir.join("wall.bmp"), None).ok()).flatten(); let fresh = hit.is_none(); self.l.wall = hit.or_else(|| self.g.load(&c, &src, Some((w, h))).map_err(|e| log(&format!("wallpaper: {e}"))).ok());
-            if fresh { if let Some(b) = &self.l.wall { log("wallpaper copy made"); if let Ok(t) = self.g.target(&c, w, h) { unsafe { c.SetTarget(&t); c.BeginDraw(); Pen::new(&self.g, &c).image(b, r(0.0, 0.0, w as f32, h as f32), 0.0, 1.0); let _ = c.EndDraw(None, None); c.SetTarget(None); } let _ = std::fs::create_dir_all(&dir); let _ = std::fs::remove_file(dir.join("wall.txt")); if self.g.save(&c, &t, &dir.join("wall.bmp"), true).is_ok() { let _ = std::fs::write(dir.join("wall.txt"), &stamp); if std::env::var_os("FAKELOCK_DATA").is_none() { sys::sign_in_picture(src.clone()); } } self.l.wall = Some(t); } } }
+            if fresh { if let Some(b) = &self.l.wall { log("wallpaper copy made"); if let Ok(t) = self.g.target(&c, w, h) { unsafe { c.SetTarget(&t); c.BeginDraw(); Pen::new(&self.g, &c).image(b, r(0.0, 0.0, w as f32, h as f32), 0.0, 1.0); let _ = c.EndDraw(None, None); c.SetTarget(None); } let _ = std::fs::create_dir_all(&dir); let _ = std::fs::remove_file(dir.join("wall.txt")); if self.g.save(&c, &t, &dir.join("wall.bmp"), true).is_ok() { let _ = std::fs::write(dir.join("wall.txt"), &stamp); if std::env::var_os("PLAYISLAND_DATA").is_none() { sys::sign_in_picture(src.clone()); } } self.l.wall = Some(t); } } }
             self.l.blur = self.l.wall.as_ref().and_then(|b| blurred_copy(&self.g, b, w / 4, h / 4, 14.0).ok()); self.wall_stamp = stamp;
         }
         if self.l.avatar.is_none() { self.l.avatar = self.g.load(&c, &data_dir().join("avatar.jpg"), Some((160, 160))).ok(); }
@@ -787,7 +787,7 @@ impl App {
         let v = match (&note, self.pick()) { (Some(Note::Light(_)), _) => match crate::lenovo::light() { Some(l) => { self.m.light = Some(l); View::Keys } None => return }, (Some(Note::Text(_, _, a, _)), _) if a.starts_with("Claude") || a.starts_with("Copilot") => View::Agents, (Some(Note::Hear(..) | Note::Buds(_, _, true)), _) if self.m.buds_mode.is_some() => View::Buds, (None, View::Lock) => return, (None, View::Call | View::CallCard) => View::CallCard, (None, View::Agent) => View::Agents, (None, View::Timer | View::TimerX) => { if self.m.timer_done.is_some() { return self.act(Act::TimerStop, 0.0); } View::TimerX } (None, View::Prog) => View::ProgX, (_, View::Duo) => View::DuoX, (None, View::Glance) if matches!(self.m.glance, Some((crate::glance::Glance::Date | crate::glance::Glance::Next, ..))) => View::Calendar, (None, View::Rec) => return self.record(), _ => self.home() }; self.open(v);
     }
     /// Settings, at a page or where it was. When it is gone the island says so, instead of a click that does nothing
-    fn open_settings(&mut self, page: &str) { let f = data_dir().join("FakeLock.exe"); if let Err(e) = std::process::Command::new(&f).args((!page.is_empty()).then_some(page)).spawn() { log(&format!("settings: {} did not start: {e}", f.display())); self.note(Note::Text(0xE783, RED, crate::lang::tr("Settings did not open").into(), crate::lang::tr("Install PlayIsland again").into()), 5.0); } }
+    fn open_settings(&mut self, page: &str) { let f = data_dir().join("PlayIsland.exe"); if let Err(e) = std::process::Command::new(&f).args((!page.is_empty()).then_some(page)).spawn() { log(&format!("settings: {} did not start: {e}", f.display())); self.note(Note::Text(0xE783, RED, crate::lang::tr("Settings did not open").into(), crate::lang::tr("Install PlayIsland again").into()), 5.0); } }
     fn act(&mut self, a: Act, _: f32) {
         self.dirty = true; let now = self.m.now;
         match a {
@@ -918,10 +918,7 @@ const ENCODERS: [&str; 4] = ["h264_nvenc -preset p4 -cq 21 -pix_fmt yuv420p -rc-
 static ENC: std::sync::Mutex<Option<&'static str>> = std::sync::Mutex::new(None);
 /// ffmpeg.exe by the PATH of now: this program keeps the one from its start, so it would miss an ffmpeg installed since
 pub fn ffmpeg() -> Option<PathBuf> {
-    use windows::Win32::System::Registry::*;
-    let read = |k: HKEY, sub: &str| unsafe { let (k2, n) = (HSTRING::from(sub), HSTRING::from("Path")); let mut z = 0u32; if RegGetValueW(k, &k2, &n, RRF_RT_REG_SZ, None, None, Some(&mut z)).is_err() { return String::new(); }
-        let mut b = vec![0u16; z as usize / 2 + 1]; let mut z = (b.len() * 2) as u32; if RegGetValueW(k, &k2, &n, RRF_RT_REG_SZ, None, Some(b.as_mut_ptr() as _), Some(&mut z)).is_err() { return String::new(); } String::from_utf16_lossy(&b).trim_end_matches('\0').to_string() };
-    let all = [read(HKEY_LOCAL_MACHINE, "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"), read(HKEY_CURRENT_USER, "Environment"), std::env::var("Path").unwrap_or_default()].join(";");
+    let all = [path_var(true), path_var(false), std::env::var("Path").unwrap_or_default()].join(";");
     all.split(';').map(|d| PathBuf::from(d.trim().trim_matches('"'))).filter(|d| d.is_absolute()).map(|d| d.join("ffmpeg.exe")).find(|f| f.exists())
 }
 /// three real pictures of the screen through this encoder; what went wrong goes to the log
@@ -944,7 +941,7 @@ fn get_ffmpeg() {
     small_thread("ffmpeg", || {
         let r = run_for(std::process::Command::new("winget").args("install --id Gyan.FFmpeg -e --source winget --silent --disable-interactivity --accept-source-agreements --accept-package-agreements".split(' ')), 900);
         BUSY.store(false, SeqCst); log(&format!("recording: ffmpeg installed: {}, winget: {}", ffmpeg().is_some(), match r { Ok(r) => r.ok.to_string(), Err(e) => e.to_string() }));
-        if ffmpeg().is_some() { send(Ev::Note(Note::Text(0xE73E, GREEN, crate::lang::tr("Recording is ready").into(), String::new()), 4.0)); } else { rec_note("ffmpeg was not installed", ""); open(&data_dir().join("FakeLock.exe").to_string_lossy()); }
+        if ffmpeg().is_some() { send(Ev::Note(Note::Text(0xE73E, GREEN, crate::lang::tr("Recording is ready").into(), String::new()), 4.0)); } else { rec_note("ffmpeg was not installed", ""); open(&data_dir().join("PlayIsland.exe").to_string_lossy()); }
     });
 }
 #[cfg(test)]
@@ -962,7 +959,7 @@ fn get_ffmpeg() {
 /// end now: a normal exit waits for DLLs and other threads, and can hang with the lock still on screen
 pub fn die() -> ! { unsafe { let _ = windows::Win32::System::Threading::TerminateProcess(windows::Win32::System::Threading::GetCurrentProcess(), 2); } std::process::abort() }
 /// start again after a crash, unlocked. The new copy counts the starts and waits longer each time (`start_again`), so it can never loop
-pub fn come_back() { if let Ok(e) = std::env::current_exe() { let _ = std::process::Command::new(e).arg("--restarted").env_remove("FAKELOCK_HANG").spawn(); } }
+pub fn come_back() { if let Ok(e) = std::env::current_exe() { let _ = std::process::Command::new(e).arg("--restarted").env_remove("PLAYISLAND_HANG").spawn(); } }
 /// if this thread ever hangs, the process ends, and the fake lock with it
 fn watchdog(h: isize) { small_thread("watchdog", move || { let mut bad = 0; loop { std::thread::sleep(Duration::from_secs(2)); // a PC that signs in slowly can stop us for many seconds. In the first minute nothing would start the app again, so the lock stays
     if !restarts() { bad = 0; std::thread::sleep(Duration::from_secs(3)); continue; } /* without the lock nobody is shut out: look less often and wait about a minute */ let locked = COVER.load(Relaxed); if !locked { std::thread::sleep(Duration::from_secs(13)); } let mut o = 0usize; let ok = unsafe { SendMessageTimeoutW(HWND(h as _), WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 1500, Some(&mut o)) }.0 != 0; bad = if ok { 0 } else { bad + 1 }; if bad >= if locked { 3 } else { 4 } { log(if locked { "watchdog: the app stopped answering while locked; closing it" } else { "watchdog: the app stopped answering; closing it" }); come_back(); unsafe { let _ = windows::Win32::System::Threading::TerminateProcess(windows::Win32::System::Threading::GetCurrentProcess(), 3); } } } }); }
@@ -971,7 +968,7 @@ fn copier() -> String { unsafe { windows::Win32::System::DataExchange::GetClipbo
 /// does a picture from this program show the screen? Explorer has the PrintScreen key, but it also copies files. A snipping program can close its window
 /// before anybody asks who copied: then one of them must at least still run (`snips`)
 fn shot_by(exe: &str, files: bool, snips: impl Fn() -> bool) -> bool { !files && if exe.is_empty() { snips() } else { exe.eq_ignore_ascii_case("explorer.exe") || crate::behind::takes_pictures(exe) } }
-fn restarts() -> bool { std::env::var_os("FAKELOCK_HANG").is_some() || START.get().map_or(false, |t| t.elapsed().as_secs() > 60) }
+fn restarts() -> bool { std::env::var_os("PLAYISLAND_HANG").is_some() || START.get().map_or(false, |t| t.elapsed().as_secs() > 60) }
 static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 pub fn quick_share_exe() -> PathBuf { PathBuf::from(std::env::var("ProgramFiles").unwrap_or_default()).join("Google\\NearbyShare\\nearby_share.exe") }
 fn sound(f: &str) { use windows::Win32::Media::Audio::*; unsafe { let _ = PlaySoundW(&HSTRING::from(data_dir().join("agents").join(f).as_path()), None, SND_FILENAME | SND_ASYNC | SND_NODEFAULT); } }
@@ -987,9 +984,9 @@ fn gpu(ac: bool) { small_thread("gpu", move || unsafe {
 }); }
 /// what the test below starts as another process: "crash" waits to be killed, "hang" never answers again. By itself everything ends after 10 and 3 seconds
 #[test] #[ignore]
-fn keywipe_child() { let Ok(k) = std::env::var("FAKELOCK_WIPE") else { return }; sys::keys(); let hang = k == "hang"; crate::work::wipe(true, true, true, if hang { 3 } else { 10 }); std::thread::sleep(Duration::from_secs(if hang { 9 } else { 12 })); }
+fn keywipe_child() { let Ok(k) = std::env::var("PLAYISLAND_WIPE") else { return }; sys::keys(); let hang = k == "hang"; crate::work::wipe(true, true, true, if hang { 3 } else { 10 }); std::thread::sleep(Duration::from_secs(if hang { 9 } else { 12 })); }
 #[cfg(test)]
-fn child(k: &str) -> std::process::Child { hidden(std::process::Command::new(std::env::current_exe().unwrap()).args(["app::keywipe_child", "--exact", "--ignored"])).env("FAKELOCK_WIPE", k).env("FAKELOCK_DATA", std::env::temp_dir()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap() }
+fn child(k: &str) -> std::process::Child { hidden(std::process::Command::new(std::env::current_exe().unwrap()).args(["app::keywipe_child", "--exact", "--ignored"])).env("PLAYISLAND_WIPE", k).env("PLAYISLAND_DATA", std::env::temp_dir()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap() }
 /// KeyWipe is killed in the middle, and then the whole app hangs behind it: black screen, keys and mouse come back both times.
 /// Your screen goes black for about 2 and 3 seconds: cargo test keywipe_lets_go -- --ignored
 #[test] #[ignore]
@@ -1010,7 +1007,7 @@ fn keywipe_lets_go_when_the_app_dies_or_hangs() { unsafe {
 /// the tools as you use them, without a screen: what comes in, a click, letters. No window is shown and no other program is asked
 #[test]
 fn the_tools_work_together() { unsafe {
-    let d = std::env::temp_dir().join("fakelock-tools-test"); let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(&d).unwrap(); std::env::set_var("FAKELOCK_DATA", &d); if data_dir() != d { return eprintln!("skipped: another test chose the folder first; run this one alone"); } std::fs::write(d.join("style.json"), r#"{"home":["stats","notes"],"keywipe":false}"#).unwrap();
+    let d = std::env::temp_dir().join("playisland-tools-test"); let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(&d).unwrap(); std::env::set_var("PLAYISLAND_DATA", &d); if data_dir() != d { return eprintln!("skipped: another test chose the folder first; run this one alone"); } std::fs::write(d.join("style.json"), r#"{"home":["stats","notes"],"keywipe":false}"#).unwrap();
     let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); let win = || CreateWindowExW(WINDOW_EX_STYLE(0), w!("Static"), None, WS_POPUP, 0, 0, 10, 10, None, None, None, None).unwrap();
     let (_t, rx) = std::sync::mpsc::channel(); let style = read_json(&d.join("style.json")).unwrap(); let geo = geometry(&style); let mut a = App::new(Gfx::new().unwrap(), rx, Instant::now(), style, geo, (win(), win(), win()), None); a.load_tools();
     // the wallpaper: the 60 fps copy, then the file itself, then what an older Settings copied here

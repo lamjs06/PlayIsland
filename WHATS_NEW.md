@@ -7,6 +7,7 @@ This update is for everybody whose PC is not like mine: other screens, other gra
 - **Clicks land.** The part that takes the mouse now lies exactly where you see the island, also when another program puts its bar at the top.
 - **The red dot goes away.** It stayed when an app had crashed while it recorded the screen. The same goes for the camera, microphone and location dots.
 - **Screen recording.** PlayIsland finds ffmpeg right after it is installed. If it is missing, click the message and PlayIsland installs it. When a recording cannot start or stops by itself, the island says so.
+- **Fewer false virus warnings.** PlayIsland starts no hidden scripts any more: the old PowerShell version that still came along is gone, and what it did is now part of the program. Every file also says what it is and who made it.
 - You can drag files and folders to the island again after an install or update that ran as administrator.
 - Damaged settings no longer stop PlayIsland. It keeps the old file, starts with the defaults and goes on.
 - One part that fails, such as Bluetooth or the weather, no longer takes the others along, and it does not repeat its error all the time.
@@ -15,6 +16,11 @@ This update is for everybody whose PC is not like mine: other screens, other gra
 ## New
 - **Report a problem** in Settings, General: copies the log without your name and opens the bug page. Nothing is sent by itself.
 - **A quiet message when a new version is out.** PlayIsland asks GitHub once a day. It never downloads anything by itself. You can turn it off in Settings, General.
+
+## Good to know
+- The old name FakeLock is gone from your PC. The folder is now `%LOCALAPPDATA%\PlayIsland`, and the program is `PlayIslandCore.exe`. Your password, Face ID, settings, notes and pictures come along, and so does Start with Windows. The old folder is deleted only after everything was copied and checked.
+- If Claude Code or Copilot talk to the island, the path in their settings is changed for you. The old file stays beside it.
+- Windows may ask once more whether PlayIsland may use the network for BitChord.
 
 # PlayIsland 2.1.1 新功能
 
@@ -25,6 +31,7 @@ This update is for everybody whose PC is not like mine: other screens, other gra
 - **点按有反应了。** 响应鼠标的区域现在与你看到的岛完全一致，即使其他程序在屏幕顶部放了工具栏也一样。
 - **红点会消失。** 以前应用在录屏时崩溃，红点会一直留着。摄像头、麦克风和定位的圆点也一样修好了。
 - **录屏。** 安装 ffmpeg 后，PlayIsland 马上就能找到它。如果没有安装，点按提示即可安装。录屏无法开始或自行停止时，岛会告诉你。
+- **更少的病毒误报。** PlayIsland 不再启动任何隐藏脚本：一直随附的旧 PowerShell 版本已移除，其功能已直接写入程序。每个文件也都注明了名称和作者。
 - 以管理员身份安装或更新后，又可以把文件和文件夹拖到岛上了。
 - 设置文件损坏时，PlayIsland 不再无法启动。它会保留旧文件，并使用默认设置继续运行。
 - 某个部分出错时（例如蓝牙或天气），不会再影响其他部分，也不会不停地重复报错。
@@ -33,6 +40,11 @@ This update is for everybody whose PC is not like mine: other screens, other gra
 ## 新功能
 - **报告问题**（设置 > 通用）：拷贝去掉你名字的日志，并打开问题页面。不会自动发送任何内容。
 - **有新版本时的安静提示。** PlayIsland 每天向 GitHub 查询一次，绝不会自动下载。可以在“设置 > 通用”中关闭。
+
+## 说明
+- 旧名称 FakeLock 已从你的电脑上移除。文件夹现在是 `%LOCALAPPDATA%\PlayIsland`，程序是 `PlayIslandCore.exe`。密码、Face ID、设置、备忘录和图片都会一起迁移，“随 Windows 启动”也会保留。只有在全部内容复制并核对之后，才会删除旧文件夹。
+- 如果 Claude Code 或 Copilot 会与岛通信，它们设置中的路径会自动更改，旧文件会保留在旁边。
+- Windows 可能会再询问一次是否允许 PlayIsland 为 BitChord 使用网络。
 
 # What is new in PlayIsland 2.1
 

@@ -1,5 +1,5 @@
 //! The small balls beside the island: a second live activity on the left, recording, a third one, a notification and the
-//! camera / microphone dot on the right. They bud out through a neck of liquid and sink back. From the first FakeLock
+//! camera / microphone dot on the right. They bud out through a neck of liquid and sink back. From the first PlayIsland
 //! (MOTION_SPEC.md, "Old island animations"). Lengths are in P, x is measured from the middle of the island.
 use crate::{anim::{self, *}, gfx::*, material, model::*, views::*};
 use E::*;

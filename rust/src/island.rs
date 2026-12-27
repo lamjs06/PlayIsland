@@ -1,5 +1,5 @@
 //! One shape that morphs. Big pages use the springs of MOTION_SPEC.md (content out in 35 ms, empty box, content in over 65 ms;
-//! closing goes through a 1.95P blob). Pills, messages and the lock use the timelines of the first FakeLock.
+//! closing goes through a 1.95P blob). Pills, messages and the lock use the timelines of the first PlayIsland.
 //! Every change starts from the current size and speed.
 use crate::{balls::Balls, drop::{smooth, Knob}, anim::{self, E::{self, InOut, Lin, Out, Pop}, K}, gfx::*, material, model::*, spring::*, views::*};
 const BLOB: f32 = 1.95;

@@ -44,16 +44,25 @@ foreach ($b in $pngs) { $w.Write($b) }; $w.Flush(); [IO.File]::WriteAllBytes("$o
 # ---- app.zip: only the files the app needs (never user data) ----
 $stamp = Get-Date -Format 'yyyyMMddHHmm'
 Set-Content "$obj\version.txt" "$Version+$stamp" -NoNewline -Encoding ASCII
-$files = @('lock.ps1', 'winl.cs', 'facecam.cs','launcher.vbs', 'record-toggle.vbs', 'buds.png', 'LICENSE', 'rust\fonts\LICENSES.txt', 'agents\chime.wav', 'agents\timer-alert.wav', 'agents\agent-usage.ps1', 'tick.wav',
+$files = @('buds.png', 'LICENSE', 'rust\fonts\LICENSES.txt', 'agents\chime.wav', 'agents\timer-alert.wav', 'tick.wav',
            'models\face_detection_yunet_2023mar.onnx', 'models\face_recognition_sface_2021dec.onnx', 'models\README.md')
 # ---- the Rust app and the Face ID helper ----
 # Rust writes the full paths of its libraries into the exe, and with them the name of your user folder. This cuts that part off
 $cargo = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { "$env:USERPROFILE\.cargo" }
 Push-Location "$repo\rust"; try { cargo build --release --locked --config "target.x86_64-pc-windows-msvc.rustflags=['--remap-path-prefix=$cargo=cargo']"; if ($LASTEXITCODE) { throw 'cargo build failed' } } finally { Pop-Location }
-& "$repo\rust\face\build.ps1" -Out "$obj\face"
+# who made it and which version: every program of ours says so
+$v = ($Version -replace '[+-].*$')
+Set-Content "$obj\Version.cs" @"
+[assembly: System.Reflection.AssemblyVersion("$v")]
+[assembly: System.Reflection.AssemblyFileVersion("$v")]
+[assembly: System.Reflection.AssemblyInformationalVersion("$v")]
+[assembly: System.Reflection.AssemblyCompany("lamjs06 (PlayIsland)")]
+[assembly: System.Reflection.AssemblyCopyright("Copyright (c) 2026 lamjs06. MIT License")]
+"@ -Encoding ASCII
+& "$repo\rust\face\build.ps1" -Out "$obj\face" -Info "$obj\Version.cs"
 $zipPath = "$obj\app.zip"; $zip = [IO.Compression.ZipFile]::Open($zipPath, 'Create')
 try {
-  foreach ($p in @("$repo\rust\target\release\fakelock.exe", 'FakeLockR.exe'), @("$obj\face\FaceHelper.exe", 'FaceHelper.exe'), @("$obj\face\FaceCam.dll", 'FaceCam.dll')) { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $p[0], $p[1]) }
+  foreach ($p in @("$repo\rust\target\release\playisland.exe", 'PlayIslandCore.exe'), @("$obj\face\FaceHelper.exe", 'FaceHelper.exe'), @("$obj\face\FaceCam.dll", 'FaceCam.dll')) { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $p[0], $p[1]) }
   foreach ($f in $files) { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $repo $f), ($f -replace '\\', '/')) }
   foreach ($f in 'icon.png', 'icon.ico', 'version.txt') { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, "$obj\$f", $f) }
 } finally { $zip.Dispose() }
@@ -72,15 +81,13 @@ $pics = 'cover.png', 'home-en.png', 'home-zh.png', 'island-dark.jpg', 'island-da
 $fonts = @(foreach ($n in 'serif', 'slab') { foreach ($w in 3..8) { "$n-${w}00.ttf" } })
 $fonts += 'signs.ttf'
 $tour = @($pics | % { "/resource:$PSScriptRoot\tour\$_,$_" }) + @($fonts | % { "/resource:$repo\rust\fonts\$_,font-$_" })
-$v = ($Version -replace '[+-].*$')
-Set-Content "$obj\Version.cs" "[assembly: System.Reflection.AssemblyVersion(`"$v`")]" -Encoding ASCII
 $out = & "$fw\csc.exe" /nologo /target:winexe /optimize "/out:$dist\PlayIsland.exe" "/win32icon:$obj\icon.ico" `
   "/resource:$zipPath,app.zip" "/resource:$obj\version.txt,version.txt" `
   "/resource:$PSScriptRoot\Settings.xaml,Settings.xaml" "/resource:$PSScriptRoot\Tour.xaml,Tour.xaml" $tour "/resource:$obj\icon.png,icon.png" "/resource:$obj\lens.ps,lens.ps" "/win32manifest:$PSScriptRoot\app.manifest" "/lib:$fw\WPF" `
-  /r:System.Windows.Forms.dll /r:System.Management.dll /r:System.IO.Compression.dll /r:System.Web.Extensions.dll `
+  /r:System.Windows.Forms.dll /r:System.IO.Compression.dll /r:System.Web.Extensions.dll `
   /r:PresentationFramework.dll /r:PresentationCore.dll /r:WindowsBase.dll /r:System.Xaml.dll /r:System.Xml.dll `
-  "$PSScriptRoot\FakeLock.cs" "$PSScriptRoot\Settings.cs" "$PSScriptRoot\Liquid.cs" "$PSScriptRoot\Tour.cs" "$PSScriptRoot\Lang.cs" "$PSScriptRoot\Hello.cs" "$PSScriptRoot\Home.cs" "$PSScriptRoot\Walls.cs" "$PSScriptRoot\Preview.cs" "$PSScriptRoot\Clock.cs" "$PSScriptRoot\Edit.cs" "$PSScriptRoot\News.cs" "$obj\Version.cs"
+  "$PSScriptRoot\PlayIsland.cs" "$PSScriptRoot\Shell.cs" "$PSScriptRoot\Older.cs" "$PSScriptRoot\Settings.cs" "$PSScriptRoot\Liquid.cs" "$PSScriptRoot\Tour.cs" "$PSScriptRoot\Lang.cs" "$PSScriptRoot\Hello.cs" "$PSScriptRoot\Home.cs" "$PSScriptRoot\Walls.cs" "$PSScriptRoot\Preview.cs" "$PSScriptRoot\Clock.cs" "$PSScriptRoot\Edit.cs" "$PSScriptRoot\News.cs" "$obj\Version.cs"
 if ($LASTEXITCODE) { throw "csc failed:`n$out" }
 $exe = Get-Item "$dist\PlayIsland.exe"
-Copy-Item $exe.FullName (Join-Path $repo 'FakeLock.exe') -Force   # dev copy next to lock.ps1 (gitignored)
+Copy-Item $exe.FullName (Join-Path $repo 'PlayIsland.exe') -Force   # dev copy in the source folder (gitignored)
 "Built $($exe.FullName) ($([math]::Round($exe.Length / 1MB, 1)) MB), version $Version+$stamp"

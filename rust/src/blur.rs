@@ -28,7 +28,7 @@ pub fn allowed() -> bool { unsafe {
     use super::*; use windows::Win32::UI::WindowsAndMessaging::*; use windows::Win32::Graphics::Gdi::*;
     /// shows a test pattern and the real island glass over it for a moment, and keeps a picture of only that pattern
     #[test] #[ignore] fn blurs_what_is_behind() { unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
-        let _ = windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); let (w, h) = (900, 420); let dir = std::path::PathBuf::from(std::env::var_os("FAKELOCK_BLUR").expect("a folder")); let g = Gfx::new().unwrap();
+        let _ = windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); let (w, h) = (900, 420); let dir = std::path::PathBuf::from(std::env::var_os("PLAYISLAND_BLUR").expect("a folder")); let g = Gfx::new().unwrap();
         extern "system" fn wp(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT { unsafe { DefWindowProcW(h, m, w, l) } } RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(wp), lpszClassName: w!("BlurTest"), ..Default::default() });
         let mk = |ex: WINDOW_EX_STYLE| { let h = CreateWindowExW(ex | WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("BlurTest"), None, WS_POPUP, 300, 300, w, h, None, None, None, None).unwrap(); let _ = ShowWindow(h, SW_SHOWNOACTIVATE); h };
         let back = mk(WINDOW_EX_STYLE(0)); let sb = Surface::new(&g, back, w as u32, h as u32).unwrap();

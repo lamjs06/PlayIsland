@@ -1,5 +1,5 @@
-// PlayIsland Settings window (WPF, inside FakeLock.exe). Edits style.json, name.txt, avatar.jpg,
-// wallpaper.*, password.txt next to lock.ps1; the running lock.ps1 picks changes up within a second
+// PlayIsland Settings window (WPF, inside PlayIsland.exe). Edits style.json, name.txt, avatar.jpg,
+// wallpaper.*, password.txt in the same folder; the running island picks changes up within a second
 // (Sync-Settings). Face ID / lock actions go to it as one-shot requests in request.txt.
 // C# 5 only (built with the .NET Framework csc).
 using System;
@@ -8,7 +8,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Management;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -43,9 +42,9 @@ static class Sys
         string dir = Root ?? IOPath.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
         try { var f = new FileInfo(IOPath.Combine(dir, "log.txt")); if (f.Exists && f.Length > 1000000) { File.Delete(IOPath.Combine(dir, "log.old.txt")); f.MoveTo(IOPath.Combine(dir, "log.old.txt")); } } catch (Exception) { }   // never more than two files of 1 MB
         try { File.AppendAllText(IOPath.Combine(dir, "log.txt"), line + Environment.NewLine); }
-        catch (Exception le) { Trace.WriteLine("FakeLock " + line + " (log.txt: " + le.Message + ")"); }
+        catch (Exception le) { Trace.WriteLine("PlayIsland " + line + " (log.txt: " + le.Message + ")"); }
     }
-    // Failures the window doesn't show go to log.txt beside lock.ps1 (the log lock.ps1 writes too).
+    // Failures the window doesn't show go to log.txt.
     public static void Log(string what, Exception e)
     {
         AppendLogLine(DateTime.Now.ToString("MM-dd HH:mm:ss") + " settings: " + what + ": " + e.Message);
@@ -54,10 +53,10 @@ static class Sys
     {
         AppendLogLine(DateTime.Now.ToString("MM-dd HH:mm:ss") + " password: " + action);
     }
-    public static string InstallDir = IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FakeLock");
+    public static string InstallDir = IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PlayIsland");
     static string System32 = Environment.GetFolderPath(Environment.SpecialFolder.System);
 
-    // auth.rs, winl.cs and lock.ps1 read the same formats. The older ones, "pbkdf2-sha1$..." and a bare SHA-256, are renewed after the next right password
+    // auth.rs reads the same formats. The older ones, "pbkdf2-sha1$..." and a bare SHA-256, are renewed after the next right password
     const string PasswordKind = "pbkdf2-sha256";
     const int PasswordIterations = 600000;
     // the one in .NET needs over a second for this and would hold up the window
@@ -153,7 +152,7 @@ static class Sys
     public static bool SavePassword(string hash, string only)
     {
         string f = P("password.txt"), t = P("password.tmp");
-        using (var turn = new System.Threading.Mutex(false, "Local\\FakeLockPassword"))
+        using (var turn = new System.Threading.Mutex(false, "Local\\PlayIslandPassword"))
         {
             try { if (!turn.WaitOne(5000)) { AppendLogLine(DateTime.Now.ToString("MM-dd HH:mm:ss") + " settings: password.txt is in use"); return false; } }
             catch (System.Threading.AbandonedMutexException) { }
@@ -183,37 +182,24 @@ static class Sys
         return valid;
     }
 
-    public static List<int> LockPids()
-    {
-        var r = new List<int>();
-        try
-        {
-            using (var q = new ManagementObjectSearcher("SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name='powershell.exe'"))
-                foreach (ManagementObject p in q.Get())
-                    if ((p["CommandLine"] ?? "").ToString().IndexOf("lock.ps1", StringComparison.OrdinalIgnoreCase) >= 0) r.Add(Convert.ToInt32(p["ProcessId"]));
-        }
-        catch (Exception e) { Log("listing lock.ps1 processes", e); }
-        foreach (var p in Process.GetProcessesByName("FakeLockR")) using (p) r.Add(p.Id);
-        return r;
-    }
+    // the island itself: the hooks of Claude are the same program, but only the island holds this name
+    public static bool Running() { System.Threading.Mutex m; try { if (!System.Threading.Mutex.TryOpenExisting("Local\\PlayIslandScreen", out m)) return false; m.Dispose(); return true; } catch (UnauthorizedAccessException) { return true; } }
     public static bool Off;   // "Use PlayIsland" switched off: nothing may start the lock
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr FindWindow(string cls, string title);
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
-    // lock.ps1 hides the WacOS notch ("Ilha Dinamica") and draws its own; give it back when PlayIsland stops
+    // the island hides the WacOS notch ("Ilha Dinamica") and draws its own; give it back when PlayIsland stops
     public static bool HasWac() { return FindWindow("ShellBarraDeMenus", null) != IntPtr.Zero; }
     public static void WacNotch(bool show) { var h = FindWindow("ShellIlha", null); if (h != IntPtr.Zero) ShowWindow(h, show ? 8 : 0); }
-    // FakeLockR.exe is the Rust app; without it the PowerShell one starts
     public static void StartLock()
     {
-        string exe = P("FakeLockR.exe");
+        string exe = P("PlayIslandCore.exe"); if (!File.Exists(exe)) { Log("starting the island", new FileNotFoundException(exe)); return; }
         // Windows blocks drops from normal apps onto an admin app: with admin rights, let Explorer start it without them
-        if (File.Exists(exe)) { if (IsAdmin()) Process.Start("explorer.exe", "\"" + exe + "\""); else Process.Start(exe); return; }
-        Process.Start(IOPath.Combine(System32, "wscript.exe"), "\"" + P("launcher.vbs") + "\"");
+        if (IsAdmin()) Process.Start("explorer.exe", "\"" + exe + "\""); else Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = Root, UseShellExecute = false });
     }
     static bool IsAdmin() { using (var me = System.Security.Principal.WindowsIdentity.GetCurrent()) return new System.Security.Principal.WindowsPrincipal(me).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator); }
     public static void StopLock()
     {
-        foreach (int id in LockPids()) try { Process.GetProcessById(id).Kill(); } catch (Exception e) { Log("stopping lock.ps1 (pid " + id + ")", e); }
+        foreach (var p in Process.GetProcessesByName("PlayIslandCore")) using (p) try { p.Kill(); p.WaitForExit(3000); } catch (Exception e) { Log("stopping the island (pid " + p.Id + ")", e); }
         System.Threading.Thread.Sleep(400);
     }
     // false: password.txt is empty or cannot be read, so nothing can be signed and the lock would not listen
@@ -222,7 +208,7 @@ static class Sys
         if (Off) return true;
         string key = HasPassword() ? StoredPassword() : null;
         if (HasPassword() && string.IsNullOrEmpty(key)) return false;
-        if (LockPids().Count == 0) StartLock();   // lock.ps1 reads request.txt once it is up
+        if (!Running()) StartLock();   // it reads request.txt once it is up
         File.WriteAllText(P("request.txt"), SignRequest(r, key), Encoding.ASCII);
         return true;
     }
@@ -268,7 +254,7 @@ static class Sys
         return r;
     }
 
-    static string StartLnk { get { return IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "FakeLock.lnk"); } }
+    static string StartLnk { get { return IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "PlayIsland.lnk"); } }
     static bool Run(string exe, string args, bool admin)
     {
         try
@@ -279,7 +265,7 @@ static class Sys
         }
         catch { return false; }
     }
-    static bool HasTask() { return Run("schtasks.exe", "/query /tn FakeLock", false); }
+    static bool HasTask() { return Tasks.Has("PlayIsland"); }
     // Start with Windows is a logon task for this user (no admin needed). The Startup folder is run by Explorer only
     // while it is the shell: with another shell (WacOS) some sign-ins skipped every startup app, PlayIsland too.
     static bool AddTask(string exe)
@@ -293,16 +279,13 @@ static class Sys
             "<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>" +
             "<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>4</Priority></Settings>" +
             "<Actions Context=\"Author\"><Exec><Command>" + x(exe) + "</Command><Arguments>--logon</Arguments><WorkingDirectory>" + x(IOPath.GetDirectoryName(exe)) + "</WorkingDirectory></Exec></Actions></Task>";
-        string f = IOPath.Combine(IOPath.GetTempPath(), "FakeLock-task.xml");
-        try { File.WriteAllText(f, xml, Encoding.Unicode); return Run("schtasks.exe", "/create /tn FakeLock /xml \"" + f + "\" /f", false); }
-        catch (Exception e) { Log("adding the logon task", e); return false; }
-        finally { try { File.Delete(f); } catch { } }
+        try { Tasks.Add("PlayIsland", xml); return HasTask(); } catch (Exception e) { Log("adding the logon task", e); return false; }
     }
     public static bool StartsWithWindows() { return File.Exists(StartLnk) || HasTask(); }
     public static void SetStartup(bool on)
     {
-        // FakeLock.exe --logon starts the lock and, with Show PlayIsland at logon, covers the desktop until it is up
-        string exe = System.Windows.Forms.Application.ExecutablePath;
+        // the installed island itself, also while an update runs from the temp folder
+        string exe = IOPath.Combine(InstallDir, "PlayIslandCore.exe");
         if (on && AddTask(exe)) { try { File.Delete(StartLnk); } catch (Exception e) { Log("removing the Startup shortcut", e); } return; }
         if (on)
         {
@@ -313,8 +296,7 @@ static class Sys
             return;
         }
         try { File.Delete(StartLnk); } catch (Exception e) { Log("removing the Startup shortcut", e); }
-        // admin only for a task the old fix.ps1 made elevated
-        if (HasTask() && !Run("schtasks.exe", "/delete /tn FakeLock /f", false)) Run("schtasks.exe", "/delete /tn FakeLock /f", true);
+        if (!Tasks.Remove("PlayIsland")) Log("removing the logon task", new Exception("Windows refused"));
     }
     // older versions start from a Startup-folder shortcut: move it to the logon task
     public static void MoveStartupToTask()
@@ -334,15 +316,7 @@ static class Sys
 
     public static void Shortcut(string lnk, string target, string arguments, string workDir, string description = null)
     {
-        Type t = Type.GetTypeFromProgID("WScript.Shell");
-        object sh = Activator.CreateInstance(t);
-        object sc = t.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, sh, new object[] { lnk });
-        Type st = sc.GetType();
-        st.InvokeMember("TargetPath", BindingFlags.SetProperty, null, sc, new object[] { target });
-        st.InvokeMember("Arguments", BindingFlags.SetProperty, null, sc, new object[] { arguments });
-        st.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, sc, new object[] { workDir });
-        if (description != null) st.InvokeMember("Description", BindingFlags.SetProperty, null, sc, new object[] { description });
-        st.InvokeMember("Save", BindingFlags.InvokeMethod, null, sc, null);
+        Link.Make(lnk, target, arguments, workDir, description);
     }
 
     public static bool Uninstall()
@@ -350,17 +324,20 @@ static class Sys
         if (MessageBox.Show(Lang.T("Remove PlayIsland from this PC?\n\nThis stops it, turns Windows' own Win + L lock back on and deletes your PlayIsland password, Face ID data and pictures."),
                 Lang.T("Uninstall PlayIsland"), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return false;
         // the entry in Claude's settings would point at a missing program
-        if (File.Exists(P("FakeLockR.exe"))) Run(P("FakeLockR.exe"), "--approve off", false);
+        if (File.Exists(P("PlayIslandCore.exe"))) Run(P("PlayIslandCore.exe"), "--approve off", false);
         StopLock(); SetStartup(false); if (WinL()) SetWinL(false);
-        foreach (string l in new[] { IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "FakeLock.lnk"), IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "PlayIsland.lnk"),
-                                     IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "FakeLock.lnk") })
+        foreach (string l in new[] { IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "PlayIsland.lnk"),
+                                     IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "PlayIsland.lnk") })
             try { File.Delete(l); } catch (Exception e) { Log("removing " + l, e); }
-        try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\FakeLock", false); } catch (Exception e) { Log("removing the Apps & features entry", e); }
+        try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\PlayIsland", false); } catch (Exception e) { Log("removing the Apps & features entry", e); }
         // only ever delete the installed copy, never a dev / git folder
         if (string.Equals(Root.TrimEnd('\\'), InstallDir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
         {
-            var psi = new ProcessStartInfo("cmd.exe", "/c timeout /t 2 /nobreak >nul & rmdir /s /q \"" + InstallDir + "\"");
-            psi.CreateNoWindow = true; psi.UseShellExecute = false; Process.Start(psi);
+            // a running program cannot be deleted, but it can be moved: into the temp folder, which Windows cleans up
+            string self = Assembly.GetExecutingAssembly().Location;
+            try { if (self.StartsWith(InstallDir + "\\", StringComparison.OrdinalIgnoreCase)) File.Move(self, IOPath.Combine(IOPath.GetTempPath(), "PlayIsland-removed-" + Guid.NewGuid().ToString("N") + ".exe")); } catch (Exception e) { Log("moving the program out", e); }
+            try { Environment.CurrentDirectory = IOPath.GetTempPath(); Directory.Delete(InstallDir, true); } catch (Exception e) { Trace.WriteLine("PlayIsland uninstall: " + e.Message); }
+            var was = new Older(); if (was.IsMoved) was.Drop();
         }
         MessageBox.Show(Lang.T("PlayIsland was removed."), "PlayIsland");
         return true;
@@ -457,11 +434,11 @@ partial class SettingsUi
         var b = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) }; byte t = (byte)(light ? 255 : 96), m = (byte)(light ? 90 : 26), e = (byte)(light ? 160 : 52);
         b.GradientStops.Add(new GradientStop(Color.FromArgb(t, 255, 255, 255), 0)); b.GradientStops.Add(new GradientStop(Color.FromArgb(m, 255, 255, 255), 0.4)); b.GradientStops.Add(new GradientStop(Color.FromArgb(e, 255, 255, 255), 1)); b.Freeze(); return b;
     }
-    // FAKELOCK_LOOK (light or dark) is for the test pictures
+    // PLAYISLAND_LOOK (light or dark) is for the test pictures
     bool LightTheme()   // the choice of the welcome tour first, then Windows
     {
         object mine; if (style != null && style.TryGetValue("look", out mine) && (mine as string == "light" || mine as string == "dark")) return mine as string == "light";
-        string look = Environment.GetEnvironmentVariable("FAKELOCK_LOOK"); if (look != null) return look == "light";
+        string look = Environment.GetEnvironmentVariable("PLAYISLAND_LOOK"); if (look != null) return look == "light";
         try { using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")) { object v = k == null ? null : k.GetValue("AppsUseLightTheme"); return v is int && (int)v == 1; } }
         catch { return false; }
     }
@@ -808,7 +785,7 @@ partial class SettingsUi
             style["enabled"] = true; Save(); Sys.Off = false;
             if (On("wasStartup")) Sys.SetStartup(true);
             if (On("wasWinL")) Sys.SetWinL(true);
-            if (Sys.LockPids().Count == 0) Sys.StartLock();
+            if (!Sys.Running()) Sys.StartLock();
             Say("PlayIsland is on.");
         }
         enabledSw.IsChecked = on; bootSw.IsChecked = Sys.StartsWithWindows(); winlSw.IsChecked = Sys.WinL();
@@ -889,7 +866,7 @@ partial class SettingsUi
             Btn("Use initials", () => { try { File.Delete(Sys.P("avatar.jpg")); } catch (Exception ex) { Say("Could not remove the photo: " + ex.Message); return; } UpdateAvatars(); Say("Using initials"); })));
 
         c = Card(Sub("next", "look", "Lock Screen", "Up next", null), null);
-        AddRow(c, "Playing Next from BitChord", "Press Connect, then in BitChord open Settings, Connect to Phone, and choose PlayIsland. Both show the same number: click the island to allow it. If Windows asks about the firewall you can press Cancel. Later BitChord mostly shows PlayIsland as not connected: it only looks in once for each song, so your lyrics there stay fast.", Btn("Connect", () => { if (Sys.LockPids().Count == 0) { Say("Start PlayIsland first"); return; } if (Asked("bitchord")) Say("Now choose PlayIsland in BitChord"); }));
+        AddRow(c, "Playing Next from BitChord", "Press Connect, then in BitChord open Settings, Connect to Phone, and choose PlayIsland. Both show the same number: click the island to allow it. If Windows asks about the firewall you can press Cancel. Later BitChord mostly shows PlayIsland as not connected: it only looks in once for each song, so your lyrics there stay fast.", Btn("Connect", () => { if (!Sys.Running()) { Say("Start PlayIsland first"); return; } if (Asked("bitchord")) Say("Now choose PlayIsland in BitChord"); }));
         ClockCard(Sub("clock", "look", "Lock Screen", "Clock", null));
         WallCard(Sub("wall", "look", "Lock Screen", "Wallpaper", null));
     }
@@ -922,7 +899,7 @@ partial class SettingsUi
             Sys.SetWinL(sw.IsChecked == true); sw.IsChecked = Sys.WinL(); Say("Win + L: " + (sw.IsChecked == true ? "PlayIsland" : "Windows lock")); }));
         AddRow(c, "Show PlayIsland at logon", "Locks right after Windows signs you in. With Windows auto sign-in this makes PlayIsland the only screen at restart, but it is cosmetic: Ctrl + Alt + Del still gets past it. Needs Start with Windows.", Switch(style.ContainsKey("logonLock") && style["logonLock"] is bool && (bool)style["logonLock"], sw => {
             bool on = sw.IsChecked == true; style["logonLock"] = on; Save();
-            if (on) { Sys.SetStartup(true); bootSw.IsChecked = Sys.StartsWithWindows(); }   // also moves an older shortcut to FakeLock.exe --logon
+            if (on) { Sys.SetStartup(true); bootSw.IsChecked = Sys.StartsWithWindows(); }   
             Say("Show PlayIsland at logon: " + (on ? "on" : "off")); }));
     }
     void BuildFace()
@@ -937,7 +914,7 @@ partial class SettingsUi
         c = Card(p, "Manage");
         facePw = new PasswordBox();
         facePwRow = AddRow(c, "Your password", "Needed to change Face ID.", facePw).Grid;
-        // lock.ps1 accepts: lock, faceSetup, faceTest, faceReset, timerSet, and timer <seconds>.
+        // the island accepts: lock, faceSetup, faceTest, faceReset, timerSet, and timer <seconds>.
         Action<string, string> send = (r, msg) => {
             if (Sys.Ffmpeg() == null) { Say("Install ffmpeg first"); return; }
             if (!Sys.CheckPassword(facePw.Password)) { Say(Unreadable() ?? "Wrong password"); return; }
@@ -977,13 +954,13 @@ partial class SettingsUi
         foreach (string k in new[] { "island", "notch" })
         {
             string v = k; var r = new RadioButton { Style = (Style)Res("Pill"), GroupName = "shape", Content = Lang.T(k == "island" ? "Floating pill" : "Notch"), IsChecked = (S("shape") == "island") == (k == "island") };
-            r.Checked += delegate { style["shape"] = v; Save(); ShowIsland(prevH, prevY); if (!Sys.Off && Sys.LockPids().Count > 0) { Sys.StopLock(); Sys.StartLock(); } }; shapes.Children.Add(r);
+            r.Checked += delegate { style["shape"] = v; Save(); ShowIsland(prevH, prevY); if (!Sys.Off && Sys.Running()) { Sys.StopLock(); Sys.StartLock(); } }; shapes.Children.Add(r);
         }
-        AddRow(c, "Home page", null, Btn("Edit", () => { if (Sys.LockPids().Count == 0) { Say("Start PlayIsland first"); return; } Asked("editHome"); }));
+        AddRow(c, "Home page", null, Btn("Edit", () => { if (!Sys.Running()) { Say("Start PlayIsland first"); return; } Asked("editHome"); }));
         AddRow(c, "Island shape", null, Segment(shapes));
         // island height and up/down nudge, for menu bars that differ per PC; read at start, so PlayIsland restarts on release
         Func<string, double, double, double, string, FrameworkElement> slide = (key, min, max, def, unit) => {
-            bool live = key == "pageSize"; Action again = () => { if (!live && !Sys.Off && Sys.LockPids().Count > 0) { Sys.StopLock(); Sys.StartLock(); } };   // the size of the pages is read at once
+            bool live = key == "pageSize"; Action again = () => { if (!live && !Sys.Off && Sys.Running()) { Sys.StopLock(); Sys.StartLock(); } };   // the size of the pages is read at once
             var sl = new Slider(); sl.Minimum = min; sl.Maximum = max; sl.Width = 180; sl.IsSnapToTickEnabled = true; sl.TickFrequency = 1; Liquid.Slide(sl);
             sl.Value = N(key, def, min, max);
             var t = new TextBlock(); t.Width = 48; t.Margin = new Thickness(10, 0, 0, 0); t.VerticalAlignment = VerticalAlignment.Center; t.Text = sl.Value + unit;
@@ -1036,7 +1013,7 @@ partial class SettingsUi
     static Version NumVer(string v) { Version r; return Version.TryParse(Regex.Replace(v ?? "", "^[vV]|[+-].*$", ""), out r) ? r : null; }
     void CheckUpdate()
     {
-        if (version == "dev") { updText.Text = Lang.T("Running from the source folder: update it with git pull, then run installer\\build.ps1."); updBtn.Visibility = Visibility.Collapsed; return; }
+        if (version == "dev") { updText.Text = Lang.T("Running from the source folder: update it with git pull and build it again."); updBtn.Visibility = Visibility.Collapsed; return; }
         updUrl = null; updSha = null;
         updText.Text = Lang.T("Checking for updates..."); updBtn.IsEnabled = false;
         Task.Run(() => {
@@ -1046,7 +1023,7 @@ partial class SettingsUi
                 System.Net.ServicePointManager.SecurityProtocol |= System.Net.SecurityProtocolType.Tls12;
                 using (var wc = new System.Net.WebClient())
                 {
-                    wc.Headers.Add("User-Agent", "FakeLock-Updater"); wc.Encoding = Encoding.UTF8;
+                    wc.Headers.Add("User-Agent", "PlayIsland-Updater"); wc.Encoding = Encoding.UTF8;
                     var rel = json.Deserialize<Dictionary<string, object>>(wc.DownloadString("https://api.github.com/repos/lamjs06/PlayIsland/releases/latest"));
                     tag = rel["tag_name"] as string; notes = rel.ContainsKey("body") ? rel["body"] as string ?? "" : "";
                     foreach (Dictionary<string, object> a in (System.Collections.ArrayList)rel["assets"])
@@ -1083,12 +1060,12 @@ partial class SettingsUi
         string tmp = IOPath.Combine(IOPath.GetTempPath(), "PlayIsland-update-" + Guid.NewGuid().ToString("N") + ".exe"); string url = updUrl, want = updSha;
         Task.Run(() => {
             string err = null;
-            foreach (string kind in new[] { "FakeLock-update.exe", "PlayIsland-update-*.exe" })
+            foreach (string kind in new[] { "PlayIsland-removed-*.exe", "PlayIsland-update-*.exe" })
                 foreach (string old in Directory.GetFiles(IOPath.GetTempPath(), kind))
                     try { File.Delete(old); } catch (Exception e) { Sys.Log("deleting an old update", e); }
             try
             {
-                using (var wc = new System.Net.WebClient()) { wc.Headers.Add("User-Agent", "FakeLock-Updater"); wc.DownloadFile(url, tmp); }
+                using (var wc = new System.Net.WebClient()) { wc.Headers.Add("User-Agent", "PlayIsland-Updater"); wc.DownloadFile(url, tmp); }
                 if (!Sys.VerifyUpdateDigest(tmp, want))
                 {
                     try { File.Delete(tmp); } catch (Exception e) { Sys.Log("deleting the rejected update", e); }
@@ -1147,7 +1124,7 @@ partial class SettingsUi
         string log = "";
         try { using (var s = new FileStream(Sys.P("log-rust.txt"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var r = new StreamReader(s)) { log = r.ReadToEnd().Replace("\r", ""); } } catch (IOException) { log = "no log"; }
         string win = "" + Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuild", "?");
-        string gpu = ""; try { using (var q = new ManagementObjectSearcher("SELECT Name, DriverVersion FROM Win32_VideoController")) { q.Options.Timeout = TimeSpan.FromSeconds(3); foreach (ManagementBaseObject g in q.Get()) gpu += (gpu == "" ? "" : ", ") + g["Name"] + " " + g["DriverVersion"]; } } catch (Exception e) { Sys.Log("the graphics cards for the report", e); }
+        string gpu = ""; try { using (var all = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}")) foreach (string n in all.GetSubKeyNames().Where(n => Regex.IsMatch(n, @"^\d{4}$"))) using (var g = all.OpenSubKey(n)) if (g.GetValue("DriverDesc") != null) gpu += (gpu == "" ? "" : ", ") + g.GetValue("DriverDesc") + " " + g.GetValue("DriverVersion"); } catch (Exception e) { Sys.Log("the graphics cards for the report", e); }
         string size = log.Split('\n').LastOrDefault(l => l.Contains("[island] ")) ?? "", bar = Sys.HasWac() ? "yes" : "no";
         string text = "PlayIsland " + version + ", Windows " + win + "\nGraphics: " + gpu + "\nScreen: " + size.Trim() + "\nWacOS: " + bar + ", ffmpeg: " + (Sys.Ffmpeg() != null ? "yes" : "no") + "\n\nLog:\n" + string.Join("\n", log.Split('\n').Reverse().Take(200).Reverse());
         text = Regex.Replace(text, @"(?i)([a-z]:[\\/#]users[\\/#])[^\\/#\r\n]+", "$1me");
@@ -1164,7 +1141,7 @@ partial class SettingsUi
         if (refreshing) return; refreshing = true;
         bool needCams = !camsLoaded;
         Task.Run(() => {
-            bool run = Sys.LockPids().Count > 0; bool ff = Sys.Ffmpeg() != null;
+            bool run = Sys.Running(); bool ff = Sys.Ffmpeg() != null;
             bool pw = Sys.HasPassword(); bool face = FaceSaved();
             List<string> cams = needCams ? Sys.Cameras() : null;
             win.Dispatcher.BeginInvoke(new Action(() => {

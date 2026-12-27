@@ -1,4 +1,4 @@
-//! The short messages and the Face ID island, drawn like the first FakeLock did. Every time and value is in MOTION_SPEC.md,
+//! The short messages and the Face ID island, drawn like the first PlayIsland did. Every time and value is in MOTION_SPEC.md,
 //! "Old island animations". Nothing here has state: the same clock gives the same picture.
 use crate::{anim::*, bars::{self, Style}, gfx::*, lang::tr, model::*, views::*};
 use E::*;

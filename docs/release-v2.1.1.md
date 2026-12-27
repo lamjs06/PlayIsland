@@ -12,6 +12,8 @@
 
 **Screen recording.** PlayIsland finds ffmpeg right after it is installed. If it is missing, one click on the message installs it. When a recording fails, the island says so.
 
+**Fewer false virus warnings.** PlayIsland starts no hidden scripts any more. The old PowerShell version that still came along is gone.
+
 **More:** damaged settings no longer stop PlayIsland, one part that fails no longer takes the others along, and files can be dragged to the island again after an install as administrator.
 
 ## New
@@ -19,6 +21,8 @@
 **Report a problem** in Settings, General. It copies the log without your name and opens the bug page. Nothing is sent by itself.
 
 **A quiet message when a new version is out.** PlayIsland asks GitHub once a day and never downloads anything by itself. You can turn it off in Settings, General.
+
+**The new name is everywhere.** The folder is now `%LOCALAPPDATA%\PlayIsland`. Your password, Face ID, settings, notes and pictures come along by themselves.
 
 All changes: https://github.com/lamjs06/PlayIsland/blob/v2.1.1/WHATS_NEW.md
 
@@ -45,6 +49,8 @@ You need Windows 11, 64-bit. Face unlock, screen recording and video wallpapers 
 - **红点会消失：** 以前应用在录屏时崩溃，红点会一直留着。
 - **录屏：** 安装 ffmpeg 后马上就能找到。没有安装时，点按提示即可安装。录屏失败时，岛会告诉你。
 - **更稳定：** 设置文件损坏时会使用默认设置继续运行，某个部分出错不再影响其他部分。
+- **更少的病毒误报：** 不再启动任何隐藏脚本，旧的 PowerShell 版本已移除。
+- **新名称：** 文件夹现在是 `%LOCALAPPDATA%\PlayIsland`，密码、Face ID、设置、备忘录和图片会自动迁移。
 - **报告问题：** 在“设置 > 通用”中，拷贝去掉你名字的日志并打开问题页面，不会自动发送。
 - **新版本提示：** 每天向 GitHub 查询一次，绝不会自动下载，可以关闭。
 

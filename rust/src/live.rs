@@ -1,5 +1,5 @@
 //! The pills of the longer activities (recording, agents, copies, timer) and the small pages they open into, with the
-//! motion of the first FakeLock (MOTION_SPEC.md, "Old island animations"). `age` is the time since the pill came, in ms.
+//! motion of the first PlayIsland (MOTION_SPEC.md, "Old island animations"). `age` is the time since the pill came, in ms.
 use crate::{anim::*, balls::{logo, pulse}, gfx::*, lang::tr, model::*, views::*};
 use E::*;
 const FILL: C = C::rgb(0x34C759);
@@ -9,7 +9,7 @@ pub const SPAN: f32 = 28.0;
 pub const RULER: f32 = 10.6 - 2.0 * EDGE - 1.3 - 0.5;
 /// the icon a copy or download starts with
 fn prog_icon(g: &Prog) -> u32 { match g.title.as_str() { "Quick Share" => 0xE72D, "Copying" | "Done" => 0xE8C8, _ => 0xE896 } }
-/// the ring of the first FakeLock; unknown amount = a quarter that turns once in 900 ms
+/// the ring of the first PlayIsland; unknown amount = a quarter that turns once in 900 ms
 pub fn ring(p: &Pen, x: f32, y: f32, d: f32, t: Option<f32>, c: C, now: f64) { let w = d * 0.16; let rad = (d - w) / 2.0; p.ring(x, y, rad, w, c.a(0.2)); match t { Some(t) => p.arc(x, y, rad, 0.0, t, w, c), None => p.arc(x, y, rad, (now / 0.9).fract() as f32, 0.28, w, c) } }
 /// the unlock tick: the circle draws itself, then the tick
 fn tick(p: &Pen, x: f32, y: f32, d: f32, t: f64, c: C) {

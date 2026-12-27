@@ -76,11 +76,11 @@ pub fn still(video: &Path) -> Option<std::path::PathBuf> {
 #[cfg(test)]
 #[test] fn no_black_bars() { let q = fill((1080, 1920), (1920, 1080)); assert!(q.left == 0.0 && (q.bottom - q.top - 0.3164).abs() < 0.001); let q = fill((3840, 1080), (1920, 1080)); assert!((q.left - 0.25).abs() < 0.001 && q.top == 0.0); }
 /// the real video wallpaper with glass, then the charger out and in again. Needs a wallpaper.mp4 and a graphics card:
-/// `cargo test --release film_and_layer -- --ignored --nocapture`. FAKELOCK_SHOT: a folder for pictures of the page. FAKELOCK_FILM: another video
+/// `cargo test --release film_and_layer -- --ignored --nocapture`. PLAYISLAND_SHOT: a folder for pictures of the page. PLAYISLAND_FILM: another video
 #[cfg(test)]
 #[test] #[ignore] fn film_and_layer() { unsafe {
     use windows::Win32::{Graphics::Gdi::*, System::Threading::*, UI::WindowsAndMessaging::*}; use crate::{gfx::*, lock::Lock, model::*}; use std::time::{Duration, Instant};
-    let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); let _ = windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); let g = Gfx::new().unwrap(); let file = std::env::var_os("FAKELOCK_FILM").map_or_else(|| data_dir().join("wallpaper.mp4"), Into::into); let (w, h) = (1920u32, 1080u32); let c = g.ctx().unwrap();
+    let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); let _ = windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); let g = Gfx::new().unwrap(); let file = std::env::var_os("PLAYISLAND_FILM").map_or_else(|| data_dir().join("wallpaper.mp4"), Into::into); let (w, h) = (1920u32, 1080u32); let c = g.ctx().unwrap();
     // a small window with a magenta one behind it: magenta on the screen means the lock shows what is behind it
     let win = |ex| { let h = CreateWindowExW(ex | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("Static"), None, WS_POPUP, 40, 400, 320, 180, None, None, None, None).unwrap(); SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW).unwrap(); h };
     let pump = || { let mut msg = MSG::default(); while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&msg); } };
@@ -103,6 +103,6 @@ pub fn still(video: &Path) -> Option<std::path::PathBuf> {
         }
         let start = wait.expect("the video never took over"); let secs = t.elapsed().as_secs_f64() - start; let glass = gl.drawn - drawn0; println!("{n}: magenta {} of {} looks; took over after {start:.2} s, {:.1} pages/s, {:.1} glass/s, {:.1} % of a core", seen.load(Relaxed), looks.load(Relaxed), frames as f64 / secs, glass as f64 / secs, (cpu() - cpu0) / secs * 100.0);
         if film { assert!(glass as f64 / secs > 20.0); } else { assert!(glass <= 1); }
-        if let (true, Some(d)) = (film, std::env::var_os("FAKELOCK_SHOT")) { let t = g.target(&c, w, h).unwrap(); let (ww, hh) = (w as f32, h as f32); let list = record(&g, &c, &t, &mut gl, |p| { l.draw(p, &m, ww, hh); l.back(&m, ww, hh) }).unwrap().unwrap(); c.SetTarget(None); crate::shots::canvas(&g, w, h, &Path::new(&d).join(format!("{n}.png")), (0.0, 0.0, 0.0), |p| p.replay(&list)); }
+        if let (true, Some(d)) = (film, std::env::var_os("PLAYISLAND_SHOT")) { let t = g.target(&c, w, h).unwrap(); let (ww, hh) = (w as f32, h as f32); let list = record(&g, &c, &t, &mut gl, |p| { l.draw(p, &m, ww, hh); l.back(&m, ww, hh) }).unwrap().unwrap(); c.SetTarget(None); crate::shots::canvas(&g, w, h, &Path::new(&d).join(format!("{n}.png")), (0.0, 0.0, 0.0), |p| p.replay(&list)); }
     } stop.store(true, Relaxed); let _ = eye.join(); let _ = DestroyWindow(hw); let _ = DestroyWindow(behind); assert_eq!(seen.load(Relaxed), 0, "the desktop showed through");
 } }

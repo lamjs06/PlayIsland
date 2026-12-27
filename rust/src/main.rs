@@ -19,8 +19,10 @@ fn main() {
         Some((s, n)) => { util::log(&format!("starting again after an error, number {} in 10 minutes", n + 1)); if n >= 2 { app::PLAIN.store(true, std::sync::atomic::Ordering::Relaxed); util::log("without glass this time, in case the graphics driver is the reason"); } std::thread::sleep(std::time::Duration::from_secs(s)); }
         None => return util::log("too many errors in 10 minutes: PlayIsland stays off until you start it"),
     } }
-    // one copy only; the old PowerShell app uses the same name, so the two never run together
-    let _m = util::alone(windows::core::w!("Local\\FakeLockScreen"), if arg("--restarted").is_some() { 20 } else { 0 }); if _m.is_none() && arg("--bench").is_none() { util::log("another FakeLock is running"); return; }
+    // one copy only
+    let _m = util::alone(windows::core::w!("Local\\PlayIslandScreen"), if arg("--restarted").is_some() { 20 } else { 0 }); if _m.is_none() && arg("--bench").is_none() { util::log("another PlayIsland is running"); return; }
+    // an old copy, started by something the move to the new names did not reach, is ended; this one then holds its name too, so no old one can start later
+    let _old = util::alone(util::old::ALONE, 0).or_else(|| { util::log("ending an old copy"); for (pid, _, n) in sys::processes() { if n == util::old::EXE { needs::stop(pid); } } util::alone(util::old::ALONE, 6) }); if _old.is_none() && arg("--bench").is_none() { util::log("an old copy is still running, so this one stops"); return; }
     std::panic::set_hook(Box::new(|i| { util::log(&format!("error: {i}")); if std::thread::current().name() == Some("main") && !glass::GUARD.load(std::sync::atomic::Ordering::Relaxed) { app::come_back(); app::die(); } }));
     if let Err(e) = app::run(app::Opts { logon: arg("--logon").is_some(), demo: next("--lock-demo").and_then(|s| s.parse().ok()), bench: next("--bench") }) { util::log(&format!("stopped: {e}")); app::come_back(); app::die(); }
 }

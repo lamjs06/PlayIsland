@@ -146,7 +146,7 @@ The clock is liquid glass that bends your wallpaper, also a video. Below it: bat
 | | |
 |:---:|:---:|
 | ![Live cards](docs/features/lock-cards.webp)<br>**Live cards**<br>Music, AI agent, timer, downloads and recording | ![Stack](docs/features/lock-stack.webp)<br>**Stack**<br>Many cards fold together. The wheel opens them |
-| ![Approve your AI agent](docs/features/lock-ask.webp)<br>**Approve your AI agent**<br>Allow or deny after face unlock. Needs `FakeLockR.exe --approve on` once | ![Earbuds](docs/features/lock-buds.webp)<br>**Earbuds**<br>Their battery when they connect |
+| ![Approve your AI agent](docs/features/lock-ask.webp)<br>**Approve your AI agent**<br>Allow or deny after face unlock. Needs `PlayIslandCore.exe --approve on` once | ![Earbuds](docs/features/lock-buds.webp)<br>**Earbuds**<br>Their battery when they connect |
 | ![Duolingo](docs/features/lock-duo.webp)<br>**Duolingo**<br>Tick it off without unlocking | ![Face unlock](docs/features/lock-face.webp)<br>**Face unlock**<br>Press Space: everything else goes away while it looks |
 
 Face unlock is set up inside the island, by turning your head once in a circle. It is for looks, not for security: see [Honesty notes](#honesty-notes).
@@ -219,7 +219,7 @@ No admin rights are needed. To update, use **Updates** in Settings or run the ne
 
 ## Your data
 
-Your password, face, clips, notes and reminders stay on your PC, in `%LOCALAPPDATA%\FakeLock`. The password is a salted PBKDF2 hash. Pinned texts, reminders, notes and the teleprompter script are encrypted for your Windows user. If you set up Discord, `discord.json` with its app secret is encrypted when PlayIsland starts and the readable file is deleted, and so is its access token. A `discord.json` that is not complete is not used and stays readable; `log-rust.txt` says so. Other clips are never saved.
+Your password, face, clips, notes and reminders stay on your PC, in `%LOCALAPPDATA%\PlayIsland`. The password is a salted PBKDF2 hash. Pinned texts, reminders, notes and the teleprompter script are encrypted for your Windows user. If you set up Discord, `discord.json` with its app secret is encrypted when PlayIsland starts and the readable file is deleted, and so is its access token. A `discord.json` that is not complete is not used and stays readable; `log-rust.txt` says so. Other clips are never saved.
 
 What some tools do with your text and pictures:
 
@@ -247,12 +247,12 @@ Something went wrong? Look in `log-rust.txt` in the same folder.
 Claude Code tells PlayIsland about each step through its hooks. Add this command to `~/.claude/settings.json` for `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Notification` and `Stop`:
 
 ```text
-"C:/Users/YOU/AppData/Local/FakeLock/FakeLockR.exe" --hook claude
+"C:/Users/YOU/AppData/Local/PlayIsland/PlayIslandCore.exe" --hook claude
 ```
 
 `YOU` is the name of your user folder.
 
-Set `statusLine` to the same program with `--statusline` to see your usage limits. For Copilot, use `--hook copilot <event>` in `~/.copilot/hooks/fakelock.json`.
+Set `statusLine` to the same program with `--statusline` to see your usage limits. For Copilot, use `--hook copilot <event>` in `~/.copilot/hooks/playisland.json`.
 
 ## Build from source
 

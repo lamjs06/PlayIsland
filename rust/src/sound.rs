@@ -11,7 +11,7 @@ const FRAME: usize = 4;
 /// and when the sound starts, in microseconds since 1970: ffmpeg places the picture by it
 pub fn start() -> Option<(String, u128)> {
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let name = format!(r"\\.\pipe\FakeLockSound{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let name = format!(r"\\.\pipe\PlayIslandSound{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     let h = unsafe { CreateNamedPipeW(&HSTRING::from(&name), PIPE_ACCESS_OUTBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_TYPE_BYTE | PIPE_REJECT_REMOTE_CLIENTS, 1, 1 << 20, 0, 0, None) };
     if h.is_invalid() { log("recording sound: no pipe"); return None; }
     let pipe = unsafe { std::fs::File::from_raw_handle(h.0) }; let (start, t) = (Instant::now(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_micros()); small_thread("rec-sound", move || feed(pipe, start)); Some((name, t))

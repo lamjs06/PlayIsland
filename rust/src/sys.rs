@@ -277,9 +277,19 @@ pub fn toasts() {
 fn is_buds(n: &str) -> bool { ["Bud", "Pod", "Head", "Ear", "WH-", "WF-"].iter().any(|k| n.contains(k)) || crate::buds::kind(n).is_some() }
 /// phones come and go all day, and Quick Share connects them too: no message for them
 fn is_phone(id: &str) -> bool { use windows::Devices::Bluetooth::*; soon(BluetoothDevice::FromIdAsync(&HSTRING::from(id))).and_then(|d| d.ClassOfDevice()).and_then(|c| c.MajorClass()).map_or(false, |c| c == BluetoothMajorClass::Phone) }
+/// every device Windows knows a battery level of: its name and the level, the number that its own Bluetooth settings show
+fn device_levels() -> Vec<(String, u8)> { unsafe {
+    use windows::Win32::Devices::{DeviceAndDriverInstallation::*, Properties::*}; let mut out = vec![]; let Ok(set) = SetupDiGetClassDevsW(None, PCWSTR::null(), None, DIGCF_ALLCLASSES) else { return out }; let level = DEVPROPKEY { fmtid: GUID::from_u128(0x104EA319_6EE2_4701_BD47_8DDBF425BBE5), pid: 2 };
+    for i in 0.. { let mut d = SP_DEVINFO_DATA { cbSize: std::mem::size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() }; if SetupDiEnumDeviceInfo(set, i, &mut d).is_err() { break; } let mut kind = DEVPROPTYPE(0); let mut b = [0u8; 512]; let mut n = 0;
+        if SetupDiGetDevicePropertyW(set, &d, &level, &mut kind, Some(&mut b), Some(&mut n), 0).is_err() || n != 1 { continue; } let v = b[0]; let mut n = 0;
+        if SetupDiGetDevicePropertyW(set, &d, &DEVPKEY_NAME, &mut kind, Some(&mut b), Some(&mut n), 0).is_ok() { let w: Vec<u16> = b[..(n as usize).min(512)].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|c| *c != 0).collect(); out.push((String::from_utf16_lossy(&w), v)); } }
+    let _ = SetupDiDestroyDeviceInfoList(set); out
+} }
+/// needs Bluetooth devices: cargo test real_levels -- --ignored --nocapture
+#[cfg(test)]
+#[test] #[ignore] fn real_levels() { let t = std::time::Instant::now(); let v = device_levels(); println!("{} ms", t.elapsed().as_millis()); for (n, b) in &v { println!("{n} | {b} | asked by name: {:?}", bt_battery(n)); } }
 fn bt_battery(name: &str) -> Option<u8> {
-    let s = "(Get-PnpDevice -FriendlyName $env:FL_BT -EA 0 | % { (Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName '{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2' -EA 0).Data } | ? { $_ -gt 0 } | measure -Minimum).Minimum";
-    run_for(std::process::Command::new("powershell.exe").args(["-NoProfile", "-Command", s]).env("FL_BT", name), 20).ok()?.out.trim().parse().ok()
+    device_levels().into_iter().filter(|(n, b)| n == name && (1..=100).contains(b)).map(|x| x.1).min()
 }
 pub fn bluetooth() {
     use windows::Devices::{Bluetooth::*, Enumeration::*};
@@ -434,7 +444,7 @@ fn lenovo_keys(exe: &str) -> bool { exe == "utility.exe" || exe.starts_with("fnh
 #[cfg(test)]
 #[test] fn knows_the_lenovo_key_programs() { assert!(lenovo_keys("utility.exe") && lenovo_keys("fnhotkeyutility.exe") && lenovo_keys("fnhotkeycapslknumlk.exe")); assert!(!lenovo_keys("explorer.exe") && !lenovo_keys("7zfm.exe") && !lenovo_keys("")); }
 /// The desktop and its parts cover the whole screen too, but they are not a fullscreen app. The WacOS desktop is a window of WacOSShell
-pub fn is_desktop(exe: &str) -> bool { let e = exe.to_ascii_lowercase(); let e = e.trim_end_matches(".exe"); e.starts_with("wacos") || matches!(e, "explorer" | "shellexperiencehost" | "searchhost" | "startmenuexperiencehost" | "powershell") }
+pub fn is_desktop(exe: &str) -> bool { let e = exe.to_ascii_lowercase(); let e = e.trim_end_matches(".exe"); e.starts_with("wacos") || matches!(e, "explorer" | "shellexperiencehost" | "searchhost" | "startmenuexperiencehost") }
 /// The first real window at this point is an app: not the desktop, not a bar, not something the mouse goes through
 pub fn covered(x: i32, y: i32) -> bool { unsafe {
     let mut h = GetTopWindow(None).unwrap_or_default();
