@@ -5,6 +5,7 @@
 
 ## Fixed
 - **The message when earbuds connect shows the right battery.** It could say 100 % every time, an old number of Windows. It now has the number of the battery page.
+- **The green dot goes as soon as the camera is off.** After Face ID it could stay for a minute, or until another program looked for a camera.
 
 # What is new in PlayIsland 2.1.1
 
