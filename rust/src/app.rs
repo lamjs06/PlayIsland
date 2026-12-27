@@ -783,7 +783,7 @@ impl App {
         let note = if self.pick() == View::Note { self.m.note.take().map(|n| n.n) } else { None };
         if self.pair && matches!(note, Some(Note::Text(0xE8D6, ..))) { self.pair = false; crate::connect::answer(true); log("BitChord: the number was accepted"); return; }
         if let Some(Note::Toast(..)) = &note { return self.act(Act::OpenMsg, 0.0); }
-        if matches!(&note, Some(Note::Text(_, _, a, _)) if a == crate::lang::tr(NO_FFMPEG)) { return get_ffmpeg(); } if matches!(&note, Some(Note::Text(NEWER, ..))) { return self.open_settings("updates"); }
+        if matches!(&note, Some(Note::Text(_, _, a, _)) if a == crate::lang::tr(NO_FFMPEG)) { return get_ffmpeg(); } if matches!(&note, Some(Note::Text(NEWER, _, a, _)) if a.starts_with("PlayIsland ")) { return self.open_settings("updates"); }
         let v = match (&note, self.pick()) { (Some(Note::Light(_)), _) => match crate::lenovo::light() { Some(l) => { self.m.light = Some(l); View::Keys } None => return }, (Some(Note::Text(_, _, a, _)), _) if a.starts_with("Claude") || a.starts_with("Copilot") => View::Agents, (Some(Note::Hear(..) | Note::Buds(_, _, true)), _) if self.m.buds_mode.is_some() => View::Buds, (None, View::Lock) => return, (None, View::Call | View::CallCard) => View::CallCard, (None, View::Agent) => View::Agents, (None, View::Timer | View::TimerX) => { if self.m.timer_done.is_some() { return self.act(Act::TimerStop, 0.0); } View::TimerX } (None, View::Prog) => View::ProgX, (_, View::Duo) => View::DuoX, (None, View::Glance) if matches!(self.m.glance, Some((crate::glance::Glance::Date | crate::glance::Glance::Next, ..))) => View::Calendar, (None, View::Rec) => return self.record(), _ => self.home() }; self.open(v);
     }
     /// Settings, at a page or where it was. When it is gone the island says so, instead of a click that does nothing
@@ -933,7 +933,7 @@ fn rec_note(a: &str, b: &str) { send(Ev::Note(Note::Text(0xE783, RED, crate::lan
 /// tries them once, at the first recording, and starts it with the first that works
 fn find_encoder() { small_thread("encoder", || { let Some(ff) = ffmpeg() else { return rec_note(NO_FFMPEG, "Click to install") }; match ENCODERS.iter().find(|e| works(&ff, e)) { Some(e) => { log(&format!("recording: with {}", e.split(' ').next().unwrap_or(""))); *ENC.hold() = Some(e); send(Ev::Record) } None => rec_note("Recording failed", "") } }); }
 /// the sign of the note about a newer version
-const NEWER: u32 = 0xE895;
+const NEWER: u32 = 0xE896;
 const NO_FFMPEG: &str = "Recording needs ffmpeg";
 /// a click on that note. winget shows no window; when it cannot, Settings opens, which has the same step
 fn get_ffmpeg() {

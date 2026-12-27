@@ -1139,16 +1139,22 @@ partial class SettingsUi
     // nothing is sent by itself: the person reads the text and pastes it
     void Report()
     {
+        try { Clipboard.SetText(ReportText()); } catch (System.Runtime.InteropServices.COMException) { Say("Something else uses the clipboard. Try again."); return; }
+        Process.Start("https://github.com/lamjs06/PlayIsland/issues/new?template=bug_report.yml"); Say("Copied. Paste it into the report.");
+    }
+    string ReportText()
+    {
         string log = "";
-        try { using (var s = new FileStream(Sys.P("log-rust.txt"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var r = new StreamReader(s)) { log = r.ReadToEnd().Replace("\r", ""); } catch (IOException) { log = "no log"; }
+        try { using (var s = new FileStream(Sys.P("log-rust.txt"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var r = new StreamReader(s)) { log = r.ReadToEnd().Replace("\r", ""); } } catch (IOException) { log = "no log"; }
         string win = "" + Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuild", "?");
         string gpu = ""; try { using (var q = new ManagementObjectSearcher("SELECT Name, DriverVersion FROM Win32_VideoController")) { q.Options.Timeout = TimeSpan.FromSeconds(3); foreach (ManagementBaseObject g in q.Get()) gpu += (gpu == "" ? "" : ", ") + g["Name"] + " " + g["DriverVersion"]; } } catch (Exception e) { Sys.Log("the graphics cards for the report", e); }
         string size = log.Split('\n').LastOrDefault(l => l.Contains("[island] ")) ?? "", bar = Sys.HasWac() ? "yes" : "no";
         string text = "PlayIsland " + version + ", Windows " + win + "\nGraphics: " + gpu + "\nScreen: " + size.Trim() + "\nWacOS: " + bar + ", ffmpeg: " + (Sys.Ffmpeg() != null ? "yes" : "no") + "\n\nLog:\n" + string.Join("\n", log.Split('\n').Reverse().Take(200).Reverse());
         text = Regex.Replace(text, @"(?i)([a-z]:[\\/#]users[\\/#])[^\\/#\r\n]+", "$1me");
-        if (Environment.UserName.Length > 2) text = Regex.Replace(text, @"\b" + Regex.Escape(Environment.UserName) + @"\b", "me", RegexOptions.IgnoreCase);
-        try { Clipboard.SetText(text); } catch (System.Runtime.InteropServices.COMException) { Say("Something else uses the clipboard. Try again."); return; }
-        Process.Start("https://github.com/lamjs06/PlayIsland/issues/new?template=bug_report.yml"); Say("Copied. Paste it into the report.");
+        // the folder keeps the first name of an account, also after it got another one
+        foreach (string who in new[] { Environment.UserName, IOPath.GetFileName(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), Environment.MachineName, Name() })
+            if (who != null && who.Trim().Length > 2) text = Regex.Replace(text, @"(?<!\w)" + Regex.Escape(who.Trim()) + @"(?!\w)", "me", RegexOptions.IgnoreCase);
+        return text;
     }
 
     // ---------------- live status (checks run off the UI thread) ----------------
