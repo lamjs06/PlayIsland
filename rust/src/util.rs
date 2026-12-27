@@ -75,6 +75,17 @@ mod outside {
     /// a part that dies while it holds a lock: the rest goes on and can use the lock
     #[test] fn a_thread_that_dies_takes_nothing_along() { static M: std::sync::Mutex<u32> = std::sync::Mutex::new(1); small_thread("test", || { let mut m = M.hold(); *m = 2; panic!("on purpose") }); let t = Instant::now(); while *M.hold() != 2 && t.elapsed().as_secs() < 5 { std::thread::sleep(Duration::from_millis(5)); } std::thread::sleep(Duration::from_millis(50)); assert_eq!(*M.hold(), 2); }
 }
+/// after a crash: how long to wait before this start, and how many there were in the last 10 minutes. None: five already, or they cannot be counted. Then it stays off until somebody starts it
+pub fn start_again(dir: &std::path::Path, now: f64) -> Option<(u64, usize)> {
+    let f = dir.join("restarts.txt"); let mut v: Vec<f64> = std::fs::read_to_string(&f).unwrap_or_default().lines().filter_map(|l| l.trim().parse().ok()).filter(|t: &f64| (0.0..600.0).contains(&(now - t))).collect(); let n = v.len(); if n >= 5 { return None; }
+    v.push(now); std::fs::write(&f, v.iter().map(|t| format!("{t}\n")).collect::<String>()).ok()?; Some((2 << n, n))
+}
+#[cfg(test)]
+#[test] fn a_crash_never_loops() {
+    let d = std::env::temp_dir().join(format!("playisland-again-{}", std::process::id())); let _ = std::fs::remove_dir_all(&d); assert_eq!(start_again(&d, 0.0), None, "no folder to count in"); std::fs::create_dir_all(&d).unwrap();
+    let mut t = 1000.0; let mut waits = vec![]; while let Some((s, _)) = start_again(&d, t) { waits.push(s); t += s as f64 + 3.0; assert!(waits.len() < 9); } assert_eq!(waits, [2, 4, 8, 16, 32]); assert_eq!(start_again(&d, t + 60.0), None);
+    assert_eq!(start_again(&d, t + 700.0), Some((2, 0)), "a new chance later"); std::fs::write(d.join("restarts.txt"), "x\n\n-5\nNaN\n1e999\n").unwrap(); assert_eq!(start_again(&d, 9e8), Some((2, 0)), "garbage counts for nothing"); std::fs::remove_dir_all(&d).unwrap();
+}
 /// one copy only: the name is ours, or None if another copy holds it. After a restart the stopped copy can hold it for some more seconds
 pub fn alone(name: PCWSTR, secs: u64) -> Option<HANDLE> { unsafe { let t = std::time::Instant::now(); loop { if let Ok(m) = CreateMutexW(None, true, name) { if GetLastError() != ERROR_ALREADY_EXISTS { return Some(m); } let _ = CloseHandle(m); } /* an error: a copy with more rights holds it */ if t.elapsed().as_secs() >= secs { return None; } std::thread::sleep(std::time::Duration::from_millis(200)); } } }
 #[cfg(test)]
@@ -83,6 +94,17 @@ pub fn alone(name: PCWSTR, secs: u64) -> Option<HANDLE> { unsafe { let t = std::
     let e = unsafe { CreateEventW(None, false, false, p) }.unwrap(); assert!(alone(p, 0).is_none()); unsafe { let _ = CloseHandle(e); } }
 pub fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 pub fn read_json(p: &std::path::Path) -> Option<serde_json::Value> { serde_json::from_str(std::fs::read_to_string(p).ok()?.trim_start_matches('\u{feff}')).ok() }
+/// the settings. A file that cannot be read as settings goes aside as style.json.bad and the defaults count; Settings may be writing it right now, so it gets a second
+pub fn settings(dir: &std::path::Path) -> serde_json::Value {
+    let f = dir.join("style.json"); for i in 0..10 { if i > 0 { std::thread::sleep(std::time::Duration::from_millis(if cfg!(test) { 5 } else { 100 })); } match std::fs::read(&f) { Err(e) if e.kind() == std::io::ErrorKind::NotFound => return serde_json::json!({}), _ => {} } if let Some(v) = read_json(&f).filter(|v| v.is_object()) { return v; } }
+    if std::fs::read(&f).is_ok() { crate::needs::aside(&f, "not settings, the defaults count now"); } else { log("settings: style.json cannot be opened, the defaults count now"); } serde_json::json!({})
+}
+#[cfg(test)]
+#[test] fn broken_settings_are_kept_aside() {
+    let d = std::env::temp_dir().join(format!("playisland-style-{}", std::process::id())); std::fs::create_dir_all(&d).unwrap(); let f = d.join("style.json"); assert_eq!(settings(&d), serde_json::json!({}), "a fresh install");
+    let bad: [&[u8]; 6] = [b"", b"{\"glass\":tr", b"[1,2]", b"null", b"\xff\xfe{\x00}\x00", &[0; 300]]; for (i, b) in bad.iter().enumerate() { std::fs::write(&f, b).unwrap(); assert_eq!(settings(&d), serde_json::json!({})); assert!(!f.exists()); let n = std::fs::read_dir(&d).unwrap().count(); assert_eq!(n, i + 1, "every bad file is kept"); }
+    std::fs::write(&f, "\u{feff}{\"shape\":\"notch\",\"islandHeight\":100}").unwrap(); assert_eq!(settings(&d)["shape"], "notch"); assert!(f.exists()); std::fs::remove_dir_all(&d).unwrap();
+}
 /// a changed folder calls `f`; the thread sleeps in the kernel until then
 pub fn watch_dir(dir: PathBuf, subtree: bool, settle_ms: u64, mut f: impl FnMut() + Send + 'static) {
     small_thread("watch", move || unsafe {

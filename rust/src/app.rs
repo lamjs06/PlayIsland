@@ -39,6 +39,8 @@ struct App { /// a code of BitChord is on the island; the song whose cover was l
     /// when the island writes hello after Windows started; never while locked
     hello: Option<f64>,
 }
+/// started again after several errors: no glass
+pub static PLAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// the lock window is on screen, also while it opens
 static COVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 thread_local! { static APP: RefCell<Option<App>> = const { RefCell::new(None) }; static LATE: RefCell<Vec<(HWND, u32, WPARAM, LPARAM)>> = const { RefCell::new(vec![]) }; }
@@ -101,7 +103,7 @@ pub fn run(o: Opts) -> Result<()> { unsafe {
     // no input method on the lock: a Chinese keyboard would keep the letters for itself
     let _ = windows::Win32::UI::Input::Ime::ImmAssociateContext(lockw, windows::Win32::UI::Input::Ime::HIMC::default());
     SetLayeredWindowAttributes(vis, COLORREF(0), 255, LWA_ALPHA)?; SetLayeredWindowAttributes(inp, COLORREF(0), 1, LWA_ALPHA)?; MAIN.store(vis.0 as isize, Relaxed);
-    let g = Gfx::new()?; let style = read_json(&data_dir().join("style.json")).unwrap_or_default(); crate::lang::set(&style); let geo = geometry(&style);
+    let g = Gfx::new()?; let style = crate::util::settings(&data_dir()); crate::lang::set(&style); let geo = geometry(&style);
     let mut a = App::new(g, rx, t0, style, geo, (vis, inp, lockw), o.demo);
     a.clock(); let mut sp = SYSTEM_POWER_STATUS::default(); if GetSystemPowerStatus(&mut sp).is_ok() && sp.BatteryLifePercent <= 100 { a.m.battery = Some((sp.BatteryLifePercent, sp.ACLineStatus == 1)); }
     a.m.weather = online::saved_weather(online::place(&a.style)); a.m.cal_on = online::calendar_on(); crate::needs::load(&mut a.m); a.m.rem_on = a.on("reminders", true); sys::REMIND.store(a.m.rem_on, Relaxed); a.load_tools();
@@ -156,7 +158,7 @@ impl App {
     fn new(g: Gfx, rx: std::sync::mpsc::Receiver<Ev>, t0: Instant, style: serde_json::Value, geo: Geo, (vis, inp, lockw): (HWND, HWND, HWND), demo: Option<f64>) -> App {
         App { pics: None, top_at: 0.0, tops: 0, lifted: None, pair: false, asked: String::new(), slow: vec![], keep: None, sending: None, look_on: false, hush: 0.0, held: None, spot: Default::default(), pick: 0, slow_until: 0.0, no_script: false, sent_at: None, g, rx, t0, m: Model::default(), i: Island::new(), l: Lock::new(), style, geo, vis, inp, lockw, blanks: vec![], isurf: None, see: None, see_at: 0.0, shot_at: 0.0, blur: None, lsurf: None, engine: None, glass: None, rect: RECT::default(), moving: false, last: t0, dirty: true, locked: false, full: false, leave: None, down: None, clear: 0.0, look_at: 0.0, trim: Some(6.0), wall_stamp: String::new(), art: None, face: None, opened: None, rec: None, muted: sys::get_volume().map(|v| v.1), power0: (false, false), real: None, low: 0, demo, grab: None, then_music: false, goal: None, ask: 0.0, frames: vec![], quiet: None, paused_at: 0.0, rest: None, wheel: 0.0, chime: 0.0, track: false, miss: false, review: false, broken: std::env::var("FAKELOCK_GLASS_BREAK").ok().and_then(|s| s.parse().ok()), relook: None, tuck: Tuck { up: Spring::at(0.0), under: false, out: 4.0, check: Some(0.0), peek: None, last: (View::Idle, String::new()) }, stat: std::env::var_os("FAKELOCK_STATS").map(|_| ([0; 3], 0.0)), nonces: HashMap::new(), back: None, half: 0, look_s: 0.0, work: 0.0, rang: 0, joined: vec![], hello: None }
     }
-    fn on(&self, k: &str, d: bool) -> bool { self.style["enabled"].as_bool().unwrap_or(true) && self.style[k].as_bool().unwrap_or(d) }
+    fn on(&self, k: &str, d: bool) -> bool { if k == "glass" && PLAIN.load(Relaxed) { return false; } self.style["enabled"].as_bool().unwrap_or(true) && self.style[k].as_bool().unwrap_or(d) }
     fn clock(&mut self) { let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }; self.m.clock = Clock { y: t.wYear as i32, mo: t.wMonth as u32, d: t.wDay as u32, h: t.wHour as u32, mi: t.wMinute as u32, s: t.wSecond as u32, wd: (t.wDayOfWeek as u32 + 6) % 7 }; self.m.unix = unix() as i64; }
     /// one pass: events, deadlines, drawing. Returns how long to sleep (0 = draw again now, below 0 = quit)
     fn turn(&mut self) -> f64 {
@@ -904,11 +906,11 @@ fn get_ffmpeg() {
 }
 /// end now: a normal exit waits for DLLs and other threads, and can hang with the lock still on screen
 pub fn die() -> ! { unsafe { let _ = windows::Win32::System::Threading::TerminateProcess(windows::Win32::System::Threading::GetCurrentProcess(), 2); } std::process::abort() }
-/// start again after a crash, unlocked; not when it failed right after its start, so it can never loop
-pub fn come_back() { if restarts() { if let Ok(e) = std::env::current_exe() { let _ = std::process::Command::new(e).arg("--restarted").env_remove("FAKELOCK_HANG").spawn(); } } }
-/// if this thread ever hangs while locked, the process ends, and the fake lock with it
+/// start again after a crash, unlocked. The new copy counts the starts and waits longer each time (`start_again`), so it can never loop
+pub fn come_back() { if let Ok(e) = std::env::current_exe() { let _ = std::process::Command::new(e).arg("--restarted").env_remove("FAKELOCK_HANG").spawn(); } }
+/// if this thread ever hangs, the process ends, and the fake lock with it
 fn watchdog(h: isize) { small_thread("watchdog", move || { let mut bad = 0; loop { std::thread::sleep(Duration::from_secs(2)); // a PC that signs in slowly can stop us for many seconds. In the first minute nothing would start the app again, so the lock stays
-    if !COVER.load(Relaxed) || !restarts() { bad = 0; std::thread::sleep(Duration::from_secs(3)); continue; } let mut o = 0usize; let ok = unsafe { SendMessageTimeoutW(HWND(h as _), WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 1500, Some(&mut o)) }.0 != 0; bad = if ok { 0 } else { bad + 1 }; if bad >= 3 { log("watchdog: the app stopped answering while locked; closing it"); come_back(); unsafe { let _ = windows::Win32::System::Threading::TerminateProcess(windows::Win32::System::Threading::GetCurrentProcess(), 3); } } } }); }
+    if !restarts() { bad = 0; std::thread::sleep(Duration::from_secs(3)); continue; } /* without the lock nobody is shut out: look less often and wait about a minute */ let locked = COVER.load(Relaxed); if !locked { std::thread::sleep(Duration::from_secs(13)); } let mut o = 0usize; let ok = unsafe { SendMessageTimeoutW(HWND(h as _), WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 1500, Some(&mut o)) }.0 != 0; bad = if ok { 0 } else { bad + 1 }; if bad >= if locked { 3 } else { 4 } { log(if locked { "watchdog: the app stopped answering while locked; closing it" } else { "watchdog: the app stopped answering; closing it" }); come_back(); unsafe { let _ = windows::Win32::System::Threading::TerminateProcess(windows::Win32::System::Threading::GetCurrentProcess(), 3); } } } }); }
 /// the program that has the clipboard; empty if Windows does not say, for example when it has ended
 fn copier() -> String { unsafe { windows::Win32::System::DataExchange::GetClipboardOwner() }.map(sys::exe_of).unwrap_or_default() }
 /// does a picture from this program show the screen? Explorer has the PrintScreen key, but it also copies files. A snipping program can close its window

@@ -30,7 +30,7 @@ partial class SettingsUi
         System.Windows.Documents.TextElement.SetForeground(act, Brushes.White); isl.RenderTransform = islAt; var mid = new TranslateTransform(); act.RenderTransform = new TransformGroup { Children = { mid, islAt } }; isl.SizeChanged += delegate { mid.Y = (isl.ActualHeight - ActH) / 2; };
         foreach (UIElement e in new UIElement[] { bar, isl, act }) { e.IsHitTestVisible = false; stage.Children.Add(e); }   // under the window's lock screen preview
         stage.MouseLeftButtonDown += delegate { if (System.Windows.Input.Mouse.LeftButton == System.Windows.Input.MouseButtonState.Pressed) win.DragMove(); };
-        prevH = S("islandHeight") == "" ? 100 : Convert.ToDouble(style["islandHeight"]); prevY = S("islandOffset") == "" ? 0 : Convert.ToDouble(style["islandOffset"]);
+        prevH = N("islandHeight", 100, 60, 140); prevY = N("islandOffset", 0, -15, 15);
     }
     static readonly SineEase Glide = new SineEase { EasingMode = EasingMode.EaseInOut };   // soft at both ends
     // in the middle of the stage; y is given only at the top of the screen. Always one glide, never another alignment: that jumps

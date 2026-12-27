@@ -14,9 +14,13 @@ fn main() {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); } let g = gfx::Gfx::new().expect("graphics"); let p = |i: usize| a.get(i).map(PathBuf::from);
         if a[1] == "--shots" { shots::run(&g, &p(2).unwrap(), p(3).as_deref()) } else { shots::lock(&g, &p(2).unwrap(), &p(3).unwrap(), p(4).as_deref(), arg("glass").is_some()) } return;
     }
-    if arg("--restarted").is_some() { std::thread::sleep(std::time::Duration::from_secs(2)); }   // the stopped copy still holds the name
+    // after a crash, also one that Windows saw: later each time, and not for ever. The stopped copy still holds the name for a moment
+    if arg("--restarted").is_some() { match util::start_again(&util::data_dir(), util::unix()) {
+        Some((s, n)) => { util::log(&format!("starting again after an error, number {} in 10 minutes", n + 1)); if n >= 2 { app::PLAIN.store(true, std::sync::atomic::Ordering::Relaxed); util::log("without glass this time, in case the graphics driver is the reason"); } std::thread::sleep(std::time::Duration::from_secs(s)); }
+        None => return util::log("too many errors in 10 minutes: PlayIsland stays off until you start it"),
+    } }
     // one copy only; the old PowerShell app uses the same name, so the two never run together
     let _m = util::alone(windows::core::w!("Local\\FakeLockScreen"), if arg("--restarted").is_some() { 20 } else { 0 }); if _m.is_none() && arg("--bench").is_none() { util::log("another FakeLock is running"); return; }
     std::panic::set_hook(Box::new(|i| { util::log(&format!("error: {i}")); if std::thread::current().name() == Some("main") && !glass::GUARD.load(std::sync::atomic::Ordering::Relaxed) { app::come_back(); app::die(); } }));
-    if let Err(e) = app::run(app::Opts { logon: arg("--logon").is_some(), demo: next("--lock-demo").and_then(|s| s.parse().ok()), bench: next("--bench") }) { util::log(&format!("stopped: {e}")); }
+    if let Err(e) = app::run(app::Opts { logon: arg("--logon").is_some(), demo: next("--lock-demo").and_then(|s| s.parse().ok()), bench: next("--bench") }) { util::log(&format!("stopped: {e}")); app::come_back(); app::die(); }
 }

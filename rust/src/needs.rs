@@ -142,7 +142,7 @@ pub fn save(m: &Model) {
 }
 pub fn load(m: &mut Model) {
     let f = data_dir().join("kept.dat"); let Ok(b) = std::fs::read(&f) else { return };
-    let Some(j) = guard(&b, false).and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) else { log("pins and reminders could not be read; the file is now kept.bad"); let _ = std::fs::rename(&f, data_dir().join("kept.bad")); return };
+    let Some(j) = guard(&b, false).and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) else { aside(&f, "pins and reminders"); return };
     for p in j["pins"].as_array().into_iter().flatten().filter_map(|p| p.as_str()).take(crate::clip::PINS) { m.clips.push(crate::clip::Clip { pin: true, ..What::Text(p.into()).into() }); }
     m.reminders = j["reminders"].as_array().into_iter().flatten().filter_map(|r| Some(Reminder { at: r["at"].as_i64()?, text: r["text"].as_str()?.into() })).collect(); m.reminders.sort_by_key(|r| r.at);
 }

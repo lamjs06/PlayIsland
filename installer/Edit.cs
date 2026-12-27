@@ -189,7 +189,7 @@ partial class SettingsUi
         // a click: in the gallery it adds or removes, on the island it does nothing
         if (ok && !moved && edAll.IsMouseOver) EdToggle(key); else EdFill();
     }
-    void EdSave() { style["home"] = homeNow.Select(k => SizeOf(k) == 1 ? k : k + ":" + SizeOf(k).ToString(CultureInfo.InvariantCulture)).ToArray(); File.WriteAllText(Sys.P("style.json"), json.Serialize(style), new System.Text.UTF8Encoding(true)); EdClose(); }
+    void EdSave() { style["home"] = homeNow.Select(k => SizeOf(k) == 1 ? k : k + ":" + SizeOf(k).ToString(CultureInfo.InvariantCulture)).ToArray(); Sys.WriteWhole(Sys.P("style.json"), json.Serialize(style)); EdClose(); }
     void EdClose()
     {
         try { if (Directory.Exists(Sys.P("widgets"))) Directory.Delete(Sys.P("widgets"), true); } catch (Exception e) { Sys.Log("pictures of the widgets", e); }   // they show your notes and events

@@ -53,7 +53,7 @@ impl Ws {
         self.0.set_read_timeout(Some(wait)).ok()?; let (mut all, mut kind) = (vec![], 0);
         loop {
             let mut h = [0; 2]; self.0.read_exact(&mut h).ok()?; let (fin, op) = (h[0] & 0x80 != 0, h[0] & 15); let n = match h[1] & 127 { 126 => { let mut b = [0; 2]; self.0.read_exact(&mut b).ok()?; u16::from_be_bytes(b) as usize } 127 => { let mut b = [0; 8]; self.0.read_exact(&mut b).ok()?; u64::from_be_bytes(b) as usize } n => n as usize };
-            if h[1] & 128 == 0 || n + all.len() > 4 << 20 { return None; } let mut m = [0; 4]; self.0.read_exact(&mut m).ok()?; let mut b = vec![0; n]; self.0.read_exact(&mut b).ok()?; for (i, x) in b.iter_mut().enumerate() { *x ^= m[i & 3]; }
+            if h[1] & 128 == 0 || n > (4 << 20) - all.len() { return None; } let mut m = [0; 4]; self.0.read_exact(&mut m).ok()?; let mut b = vec![0; n]; self.0.read_exact(&mut b).ok()?; for (i, x) in b.iter_mut().enumerate() { *x ^= m[i & 3]; }
             match op { 8 => { self.put(8, &[]); return None; } 9 => { self.put(10, &b)?; continue; } 10 => continue, 0 => {} k => kind = k } all.extend(b); if fin { return Some(if kind == 1 { Msg::Text(String::from_utf8(all).ok()?) } else { Msg::Bytes(all) }); }
         }
     }
@@ -75,11 +75,12 @@ fn shared_port() -> Option<UdpSocket> { unsafe {
 } }
 fn own_ips() -> Vec<Ipv4Addr> { ("", 0).to_socket_addrs().into_iter().flatten().chain((std::env::var("COMPUTERNAME").unwrap_or_default().as_str(), 0).to_socket_addrs().into_iter().flatten()).filter_map(|a| match a.ip() { IpAddr::V4(v) if !v.is_loopback() && !v.is_unspecified() => Some(v), _ => None }).collect() }
 fn finder(id: String, port: u16) {
-    let Some(s) = shared_port() else { return log("BitChord: the finder port is taken") }; let _ = s.set_read_timeout(Some(Duration::from_secs(10))); let mut joined: Vec<Ipv4Addr> = vec![]; let mut b = [0; 2048];
+    let Some(s) = shared_port() else { return log("BitChord: the finder port is taken") }; let _ = s.set_read_timeout(Some(Duration::from_secs(10))); let mut joined: Vec<Ipv4Addr> = vec![]; let mut b = [0; 2048]; let mut at: Option<std::time::Instant> = None;
     loop {
-        for ip in own_ips() { if !joined.contains(&ip) && s.join_multicast_v4(&Ipv4Addr::new(224, 0, 0, 251), &ip).is_ok() { joined.push(ip); } }
+        if at.map_or(true, |t| t.elapsed().as_secs() >= 10) { at = Some(std::time::Instant::now()); for ip in own_ips() { if !joined.contains(&ip) && s.join_multicast_v4(&Ipv4Addr::new(224, 0, 0, 251), &ip).is_ok() { joined.push(ip); } } }
         // only programs on this PC are answered: their question comes from one of its own addresses
-        if let Ok((n, from)) = s.recv_from(&mut b) { if let IpAddr::V4(ip) = from.ip() { if own_ips().contains(&ip) && asked(&b[..n]) { let _ = s.send_to(&here(&id, ip, port), from); } } }
+        // an error that comes at once, such as no network, must not keep a core busy
+        match s.recv_from(&mut b) { Ok((n, from)) => if let IpAddr::V4(ip) = from.ip() { if asked(&b[..n]) && own_ips().contains(&ip) { let _ = s.send_to(&here(&id, ip, port), from); } }, Err(_) => std::thread::sleep(Duration::from_millis(500)) }
     }
 }
 

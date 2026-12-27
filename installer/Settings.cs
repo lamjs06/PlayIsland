@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Management;
@@ -30,9 +31,17 @@ static class Sys
 {
     public static string Root;
     public static string P(string name) { return IOPath.Combine(Root, name); }
+    // the old file stays until the new one is complete: a power cut or a reader never meets half of it
+    public static void WriteWhole(string file, string text)
+    {
+        string tmp = file + ".tmp"; File.WriteAllText(tmp, text, new UTF8Encoding(true));
+        try { if (File.Exists(file)) File.Replace(tmp, file, null); else File.Move(tmp, file); }
+        catch (IOException) { File.WriteAllText(file, text, new UTF8Encoding(true)); try { File.Delete(tmp); } catch (IOException) { } }   // another program has it open
+    }
     static void AppendLogLine(string line)
     {
         string dir = Root ?? IOPath.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+        try { var f = new FileInfo(IOPath.Combine(dir, "log.txt")); if (f.Exists && f.Length > 1000000) { File.Delete(IOPath.Combine(dir, "log.old.txt")); f.MoveTo(IOPath.Combine(dir, "log.old.txt")); } } catch (Exception) { }   // never more than two files of 1 MB
         try { File.AppendAllText(IOPath.Combine(dir, "log.txt"), line + Environment.NewLine); }
         catch (Exception le) { Trace.WriteLine("FakeLock " + line + " (log.txt: " + le.Message + ")"); }
     }
@@ -397,12 +406,14 @@ partial class SettingsUi
     static string G(int code) { return ((char)code).ToString(); }
     object Res(string k) { return win.FindResource(k); }
     string S(string k) { object v; return style.TryGetValue(k, out v) && v != null ? v.ToString() : ""; }
+    // a number from the settings; an old or damaged one gives the default
+    double N(string k, double def, double min, double max) { double d; return double.TryParse(Convert.ToString(style.ContainsKey(k) ? style[k] : null, CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out d) && !double.IsNaN(d) ? Math.Max(min, Math.Min(max, d)) : def; }
     bool On(string k) { object v; return !(style.TryGetValue(k, out v) && v is bool && !(bool)v); }   // missing = on
     void Save()
     {
         // the Home editor writes to the same file, and this window may be older
         try { object h; if (json.Deserialize<Dictionary<string, object>>(File.ReadAllText(Sys.P("style.json"))).TryGetValue("home", out h)) style["home"] = h; } catch (Exception e) { if (File.Exists(Sys.P("style.json"))) Sys.Log("style.json before saving", e); }
-        File.WriteAllText(Sys.P("style.json"), json.Serialize(style), new UTF8Encoding(true));
+        Sys.WriteWhole(Sys.P("style.json"), json.Serialize(style));
         UpdatePreview();
     }
     T F<T>(string n) { return (T)win.FindName(n); }
@@ -734,7 +745,12 @@ partial class SettingsUi
                 var loaded = json.Deserialize<Dictionary<string, object>>(File.ReadAllText(Sys.P("style.json")));
                 foreach (var kv in loaded) style[kv.Key] = kv.Value;
             }
-            catch (Exception e) { Sys.Log("style.json unreadable, using defaults", e); }
+            catch (Exception e)
+            {
+                // kept, so nothing is lost when the defaults are saved over it
+                Sys.Log("style.json unreadable, using defaults", e);
+                try { File.Copy(Sys.P("style.json"), Sys.P("style.json.bad-" + DateTime.Now.ToString("yyyyMMddHHmmss")), true); } catch (Exception ce) { Sys.Log("keeping the unreadable style.json", ce); }
+            }
         object lang; style.TryGetValue("lang", out lang); Lang.Use(lang);
         Liquid.On = On("glass");
     }
@@ -967,11 +983,11 @@ partial class SettingsUi
         Func<string, double, double, double, string, FrameworkElement> slide = (key, min, max, def, unit) => {
             bool live = key == "pageSize"; Action again = () => { if (!live && !Sys.Off && Sys.LockPids().Count > 0) { Sys.StopLock(); Sys.StartLock(); } };   // the size of the pages is read at once
             var sl = new Slider(); sl.Minimum = min; sl.Maximum = max; sl.Width = 180; sl.IsSnapToTickEnabled = true; sl.TickFrequency = 1; Liquid.Slide(sl);
-            sl.Value = style.ContainsKey(key) ? Convert.ToDouble(style[key]) : def;
+            sl.Value = N(key, def, min, max);
             var t = new TextBlock(); t.Width = 48; t.Margin = new Thickness(10, 0, 0, 0); t.VerticalAlignment = VerticalAlignment.Center; t.Text = sl.Value + unit;
             sl.ValueChanged += delegate { t.Text = sl.Value + unit; if (key == "islandHeight") ShowIsland(sl.Value, prevY); else if (!live) ShowIsland(prevH, sl.Value); };
             sl.PreviewMouseLeftButtonUp += delegate { style[key] = sl.Value; Save(); again(); };
-            sl.LostKeyboardFocus += delegate { if (!style.ContainsKey(key) || Convert.ToDouble(style[key]) != sl.Value) { style[key] = sl.Value; Save(); again(); } };
+            sl.LostKeyboardFocus += delegate { if (!style.ContainsKey(key) || N(key, def, min, max) != sl.Value) { style[key] = sl.Value; Save(); again(); } };
             return HStack(sl, t); };
         c = Card(p, "Size");
         AddRow(c, "Page size", null, slide("pageSize", 100, 170, 105, "%"));
