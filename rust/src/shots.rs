@@ -85,6 +85,16 @@ fn said(g: &Gfx, dir: &std::path::Path, d: &Model) {
     });
 }
 /// the side balls: music, then a timer, a recording, a notification, the microphone, and all of it leaving again
+/// "Always show lyrics": a short, a long and a Chinese line, the change from one to the next, the title before the first, balls beside it, and paused
+fn sung(g: &Gfx, dir: &std::path::Path, d: &Model) {
+    let line = |t: f64, s: &str| Line { t, end: t + 3.0, text: s.into(), words: vec![] }; let songs: [(&str, Vec<Line>); 3] = [("Paper Boats", vec![line(1.0, "Morning on the water"), line(3.0, "and every little boat we made is sailing slowly to the other side"), line(5.0, ""), line(7.0, "Wait for me")]), ("纸船", vec![line(1.0, "清晨的水面上"), line(3.0, "我们折的每一只小船都慢慢漂向遥远的对岸再也没有回来过")]), ("Hm", vec![line(1.0, "Oh"), line(3.0, "la la")])];
+    let u = 40.0; let times = [0.5, 1.05, 1.15, 1.6, 3.06, 3.12, 3.2, 4.0, 5.6]; let (cw, ch) = (17.0 * u, 1.5 * u);
+    canvas(g, (cw * 3.0) as u32, (ch * (times.len() + 2) as f32) as u32, &dir.join("sung.png"), (0.06, 0.04, 0.82), |p| for (x, (title, lines)) in songs.iter().enumerate() {
+        let mut m = Model { media: Some(Media { playing: true, rate: 1.0, end: 200.0, title: title.to_string(), ..Default::default() }), art: d.art.clone(), accent: d.accent, lines: lines.clone(), ..Default::default() }; m.x.sing = true; m.sung = crate::lyrics::pill(title, lines, |s| g.text_w(s, Fam::Text, SING_TEXT * 100.0, 600) / 100.0);
+        let mut i = Island::new(); i.go(View::Music, &m); for _ in 0..300 { i.step(1.0 / 144.0, &m); } let mut at = |m: &mut Model, i: &mut Island, y: usize, s: f64| { m.now = s; i.go(View::Music, m); for _ in 0..300 { i.step(1.0 / 144.0, m); } i.draw(p, m, (x as f32 + 0.5) * cw, y as f32 * ch + 0.25 * u, u); };
+        for (y, t) in times.iter().enumerate() { at(&mut m, &mut i, y, *t); } m.track(&[Live::Media]); m.rec = Some(0.0); m.agents = vec![Agent { id: "claude".into(), name: "Claude".into(), ..Default::default() }]; m.track(&[Live::Media, Live::Ai, Live::Rec]); m.private = Some((ORANGE, 0.0)); at(&mut m, &mut i, times.len(), 7.5); if let Some(k) = &mut m.media { k.playing = false; k.pos = 4.0; } at(&mut m, &mut i, times.len() + 1, 8.0);
+    });
+}
 fn live(g: &Gfx, dir: &std::path::Path, d: &Model) {
     let mut m = Model { media: d.media.clone(), art: d.art.clone(), accent: d.accent, agents: vec![Agent { id: "claude".into(), name: "Claude".into(), since: -65.0, ..Default::default() }], ..Default::default() }; let mut i = Island::new(); let (u, w, h) = (40.0, 600u32, 56u32); let mut shots: Vec<(f64, usize)> = vec![];
     let steps: [(f64, u8); 9] = [(0.3, 0), (1.3, 1), (2.5, 2), (3.7, 3), (4.9, 4), (6.1, 5), (7.3, 6), (8.5, 7), (9.7, 8)]; for (n, s) in steps.iter().enumerate() { for ms in [0.06, 0.12, 0.2, 0.3, 0.45, 1.0] { shots.push((s.0 + ms, n)); } }
@@ -249,7 +259,7 @@ pub fn run(g: &Gfx, dir: &std::path::Path, art: Option<&std::path::Path>) {
         for (n, c) in [0xFF9F0A, 0x30D158, 0xFF453A, 0x0A84FF].into_iter().enumerate() { m.private = Some((C::rgb(c), -9.0)); for (k, v) in [View::Idle, View::Music].into_iter().enumerate() { let mut i = Island::new(); i.go(v, &m); for _ in 0..400 { i.step(1.0 / 144.0, &m); } i.draw(p, &m, 180.0 + 400.0 * n as f32, 20.0 + 110.0 * k as f32, 68.0); } }
         m.private = None; m.cal_on = false;
     });
-    std::fs::write(dir.join("gaps.txt"), rows).unwrap(); live(g, dir, &m); few(g, dir, &m); said(g, dir, &m); m.timer = None; m.progs.clear();
+    std::fs::write(dir.join("gaps.txt"), rows).unwrap(); live(g, dir, &m); sung(g, dir, &m); few(g, dir, &m); said(g, dir, &m); m.timer = None; m.progs.clear();
     // one row per message, one picture per moment of its timeline
     if let Ok(c) = g.ctx() { m.buds = g.load(&c, std::path::Path::new("buds.png"), Some((160, 160))).ok(); } m.media = None; m.call = None; m.agents.clear();
     let all = vec![Note::Volume(0.62, false), Note::Brightness(0.4), Note::Caps(true), Note::Caps(false), Note::Num(true), Note::Num(false), Note::FnLock(true), Note::FnLock(false), Note::Touchpad(true), Note::Silent(true), Note::Silent(false), Note::Cam(true), Note::Cam(false), Note::Mic(true), Note::Mic(false), Note::Mode(1), Note::Mode(2), Note::Mode(3), Note::Mode(255), Note::Refresh(60, 144), Note::Refresh(144, 60), Note::Light(1), Note::Light(2), Note::Light(3), Note::Input("A".into(), "English – ABC".into()), Note::Input("拼".into(), "简体中文 – 拼音".into()),

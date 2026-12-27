@@ -217,6 +217,8 @@ static class Lang
         { "Volume and brightness", "音量和亮度" },
         { "Level pills, Silent / Ring", "音量与亮度条、静音 / 响铃" },
         { "Now playing", "正在播放" },
+        { "Always show lyrics", "始终显示歌词" },
+        { "The line that is sung now stays in the pill while music plays. A song without synced lyrics shows the usual pill", "播放音乐时，当前歌词会一直显示在小胶囊里。没有同步歌词的歌曲显示普通样式" },
         { "Song, cover art and controls", "歌曲、封面和控制按钮" },
         { "Earbuds and Bluetooth", "耳机和蓝牙" },
         { "Connect, disconnect, battery and sound mode", "连接、断开、电量和声音模式" },

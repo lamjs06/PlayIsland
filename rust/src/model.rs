@@ -95,6 +95,9 @@ impl Note {
         Note::Refresh(_, hz) => { let t = rate_t(*hz); Some(Glow { c: Some(rate_c(*hz)), ms: 1300.0 - 650.0 * t, blur: 6.0 + 10.0 * t as f32, passes: if t >= 0.75 { 2.0 } else { 1.0 } }) }
         Note::Light(3) => None, Note::Light(n) => Some(Glow { c: LIGHTS.get(*n as usize - 1).and_then(|l| l.1), ms: 1100.0, blur: 8.0, passes: 1.0 }), _ => None } }
 }
+/// The lyrics for the pill, for "Always show lyrics": every line already short enough, and one width for the whole song, so the pill does not move with each line. `wait`: a new song came and its lyrics are looked up
+#[derive(Clone, Default, Debug)]
+pub struct Sung { pub w: f32, pub title: String, pub lines: Vec<String>, pub wait: bool }
 /// a message on the island: when it came, when it was last updated, and what it said before that
 #[derive(Clone, PartialEq, Debug)]
 pub struct Shown { pub n: Note, pub at: f64, pub again: f64, pub until: f64, pub old: Option<Note>, /// where the level bar was at the last update
@@ -131,7 +134,8 @@ pub use crate::jelly::Press;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ask { pub id: u32, pub tool: String, pub what: String }
 pub struct Model { /// the tools and the widgets of Home
-    pub x: crate::tools::Tools, /// the desktop under the island's window, while its glass bends it
+    pub x: crate::tools::Tools, /// the lyrics as the pill shows them
+    pub sung: Sung, /// the desktop under the island's window, while its glass bends it
     pub behind: Option<crate::gfx::Bmp>,
     /// the last click and when: the button under it wobbles like jelly
     pub press: Option<Press>, /// since when the mouse is on what it is on
@@ -171,13 +175,20 @@ pub struct Model { /// the tools and the widgets of Home
     pub typed: String, pub hung: Option<crate::needs::Hung>, /// Close was pressed once
     pub hung_sure: bool, pub qr: Option<(usize, Vec<bool>)>,
 }
-impl Default for Model { fn default() -> Self { Model { behind: None, icons: Default::default(), files: Default::default(), x: Default::default(), was_call: None, press: None, hover_at: -9.0, duo_at: None, figure: vec![], duo_try: None, knob: Default::default(), seek: None, clear: 0.0, now: 0.0, clock: Clock::default(), media: None, art: None, old_art: None, flip_at: -9.0, accent: WHITE, lines: vec![], agents: vec![], call: None, progs: vec![],
+impl Default for Model { fn default() -> Self { Model { behind: None, sung: Default::default(), icons: Default::default(), files: Default::default(), x: Default::default(), was_call: None, press: None, hover_at: -9.0, duo_at: None, figure: vec![], duo_try: None, knob: Default::default(), seek: None, clear: 0.0, now: 0.0, clock: Clock::default(), media: None, art: None, old_art: None, flip_at: -9.0, accent: WHITE, lines: vec![], agents: vec![], call: None, progs: vec![],
     timer: None, timer_paused: None, awake: None, weather: None, events: vec![], cal_on: false, day: None, month: 0, battery: None, note: None, scan: (Scan::Rest, 0.0, Scan::Rest, 0.0), buds: None, buds_on: None, buds_power: None, buds_mode: None, mouse: None, clips: vec![], glance: None, ear: Default::default(), ear_held: false, ear_no: -9.0, asks: vec![], enroll: None, light: None, rec: None, cam: false, mic: false, tray: vec![], live: vec![], pinned: None, fold: None, timer_done: None, timer_total: 0.0, ruler: Ruler { p: 15.0, to: 15.0, shown: 15, ..Default::default() }, toast: None, queue: vec![], toast_app: String::new(), toast_c: WHITE, ready: false, toast_icon: None, drag: false, private: None, vpn: false, unix: 0, code: None, meet: None, reminders: vec![], rem_on: true, typed: String::new(), hung: None, hung_sure: false, qr: None } } }
 impl Model {
     pub fn enroll_end(&self) -> Option<(bool, f64)> { self.enroll.as_ref().and_then(|e| e.end) }
     /// the call, or the one that just ended while it still fades out
     pub fn the_call(&self) -> Option<&Call> { self.call.as_ref().or(self.was_call.as_ref()) }
     pub fn agent(&self) -> Option<&Agent> { self.agents.iter().filter(|a| a.work != Work::Done).max_by_key(|a| (a.work != Work::Working) as u8).or(self.agents.first()) }
+    /// the pill shows the line that is sung now: only while music plays, only when it is turned on, and only for a song with synced lyrics
+    pub fn sings(&self) -> bool { self.x.sing && self.media.as_ref().map_or(false, |k| k.playing) && (self.sung.wait || !self.sung.lines.is_empty()) }
+    /// the line now, the one before it, and for how many seconds it has been there. Where nobody sings it is the title of the song (true)
+    pub fn sung_now(&self) -> ((&str, bool), (&str, bool), f64) {
+        let pos = self.media.as_ref().map_or(0.0, |k| k.pos_at(self.now)); let i = self.line_at(pos).filter(|i| *i < self.sung.lines.len()); let text = |i: Option<usize>| match i.map(|i| self.sung.lines[i].as_str()) { Some(s) if !s.is_empty() => (s, false), _ => (self.sung.title.as_str(), true) };
+        (text(i), text(i.and_then(|i| i.checked_sub(1))), i.map_or(9.0, |i| pos - self.lines[i].t))
+    }
     pub fn line_at(&self, pos: f64) -> Option<usize> { let i = self.lines.partition_point(|l| l.t <= pos + 0.02); i.checked_sub(1) }
     pub fn scan(&mut self, s: Scan) { if self.scan.0 != s { self.scan = (s, self.now, self.scan.0, self.scan.1); } }
     /// which activities run now. A new one goes to the front; one that drops out for under 10 s (the next song) keeps its place
@@ -189,7 +200,7 @@ impl Model {
     /// the newest first, or the one you chose. A file that is on its way with Quick Share stands before all of them, the lesson of Duolingo behind them
     pub fn order(&self) -> Vec<Live> {
         let mut v: Vec<Live> = self.live.iter().filter(|l| l.1.is_none()).map(|l| l.0).collect(); let to = |v: &mut Vec<Live>, k: Live, end: bool| if let Some(i) = v.iter().position(|x| *x == k) { let k = v.remove(i); v.insert(if end { v.len() } else { 0 }, k); };
-        to(&mut v, Live::Duo, true); if let Some(p) = self.pinned { to(&mut v, p, false); } if self.sharing().is_some() { to(&mut v, Live::Prog, false); } v
+        to(&mut v, Live::Duo, true); if self.sings() && self.timer_done.is_none() { to(&mut v, Live::Media, false); } if let Some(p) = self.pinned { to(&mut v, p, false); } if self.sharing().is_some() { to(&mut v, Live::Prog, false); } v
     }
     pub fn sharing(&self) -> Option<&Prog> { self.progs.iter().find(|p| p.id == "qs") }
     /// seconds left today for the lesson of Duolingo, from the time you set until you say it is done
@@ -234,6 +245,15 @@ mod tests {
         let mut m = Model { clock: Clock { y: 2026, mo: 12, d: 23, h: 19, mi: 0, s: 0, wd: 2 }, ..Default::default() }; let t = m.today() * 86400; let e = |d: i64, h: i64, s: &str| Event { start: t + d * 86400 + h * 3600, end: t + d * 86400 + h * 3600 + 1800, title: s.into(), all_day: false, link: None };
         m.events = vec![e(-1, 9, "old"), e(0, 9, "over"), e(0, 20, "run"), e(1, 20, "run"), e(2, 9, "exam"), e(9, 9, "trip")]; let l = |m: &Model, n, more| m.agenda(n, more).iter().map(|e| e.title.clone()).collect::<Vec<_>>();
         assert_eq!(l(&m, 3, false), ["run"]); assert_eq!(l(&m, 5, true), ["run", "exam", "trip"]); assert_eq!(l(&m, 2, true), ["run", "exam"]); m.day = Some(m.today() + 1); assert_eq!(l(&m, 5, true), ["run"]); m.day = Some(m.today()); assert_eq!(l(&m, 5, true), ["over", "run"]); m.day = Some(m.today() + 3); assert!(l(&m, 5, true).is_empty());
+    }
+    #[test] fn the_pill_sings_only_when_it_should() {
+        use crate::views::{View, SING_PAD};
+        let line = |t: f64, s: &str| Line { t, end: t + 2.0, text: s.into(), words: vec![] }; let mut m = Model { now: 100.0, media: Some(Media { playing: true, pos: 0.0, at: 100.0, rate: 1.0, end: 60.0, title: "Song".into(), ..Default::default() }), ..Default::default() }; m.lines = vec![line(5.0, "one"), line(8.0, ""), line(12.0, "two")];
+        m.sung = Sung { w: 3.0, title: "Song".into(), lines: vec!["one".into(), "".into(), "two".into()], wait: false }; let small = View::Music.size(&m); m.track(&[Live::Media]); m.track(&[Live::Media, Live::Ai]); assert!(!m.sings()); assert_eq!(small, (4.4, 1.0, 0.5), "off: as it always was"); assert_eq!(m.order(), [Live::Ai, Live::Media]);
+        m.x.sing = true; assert!(m.sings()); assert_eq!(View::Music.size(&m), (3.0 + SING_PAD, 1.0, 0.5)); assert_eq!(m.order(), [Live::Media, Live::Ai], "the line stays, the other one is a ball"); m.pinned = Some(Live::Ai); assert_eq!(m.order()[0], Live::Ai, "the wheel still chooses"); m.pinned = None; m.timer_done = Some(100.0); assert_eq!(m.order()[0], Live::Ai); m.timer_done = None;
+        let at = |m: &mut Model, s: f64| { m.now = 100.0 + s; let (a, b, t) = m.sung_now(); (a.0.to_string(), a.1, b.0.to_string(), (t * 10.0).round() / 10.0) };
+        assert_eq!(at(&mut m, 1.0), ("Song".into(), true, "Song".into(), 9.0)); assert_eq!(at(&mut m, 5.5), ("one".into(), false, "Song".into(), 0.5)); assert_eq!(at(&mut m, 9.0), ("Song".into(), true, "one".into(), 1.0), "nobody sings"); assert_eq!(at(&mut m, 40.0), ("two".into(), false, "Song".into(), 28.0), "the last line stays");
+        if let Some(k) = &mut m.media { k.playing = false; } assert!(!m.sings()); assert_eq!(View::Music.size(&m), small, "paused: the usual pill"); if let Some(k) = &mut m.media { k.playing = true; } m.sung.lines.clear(); assert!(!m.sings(), "no synced lyrics"); m.sung.wait = true; assert!(m.sings()); m.lines.clear(); assert_eq!(at(&mut m, 9.0).0, "Song"); m.media = None; assert!(!m.sings());
     }
     #[test] fn dates_round_trip() { for z in [-1, 0, 59, 60, 11016, 20809, 30000] { let (y, m, d) = civil(z); assert_eq!(days(y, m, d), z); } assert_eq!(civil(days(2026, 12, 22)), (2026, 12, 22)); assert_eq!(days(2026, 12, 22).rem_euclid(7), 5); }
     #[test] fn the_newest_activity_leads_and_a_short_gap_keeps_the_place() {

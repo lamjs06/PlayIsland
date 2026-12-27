@@ -102,6 +102,7 @@ partial class SettingsUi
         {
             case "media": Morph(Song(56).Width, 56, 28, 0); Put(Song(56)); break;
             case "hello": Hello(0.72, false); break;
+            case "alwaysLyrics": var sung = Song(56); sung.Width = 420; var line = say("and the island hums along"); line.Margin = new Thickness(56, 0, 0, 0); line.HorizontalAlignment = HorizontalAlignment.Left; line.VerticalAlignment = VerticalAlignment.Center; sung.Children.Add(line); Morph(sung.Width, 56, 28, 0); Put(sung); break;
             case "volume": var level = new Grid { Width = 110, Height = 7 }; level.Children.Add(new Border { CornerRadius = new CornerRadius(3.5), Background = Br("#48484A") }); level.Children.Add(new Border { CornerRadius = new CornerRadius(3.5), Background = Brushes.White, Width = 70, HorizontalAlignment = HorizontalAlignment.Left }); Pill(0xE767, level); break;
             case "glance": Pill(0xE706, say("28°")); break;
             case "notifications": Pill(0xE8BD, say("New message")); break;
@@ -191,6 +192,7 @@ partial class SettingsUi
         Func<string, string, StackPanel> open = (key, title) => { into = key; return Card(Sub(key, "acts", "Activities", title, "Point at one to see it in the island."), null); };
         c = open("a-music", "Music and messages");
         Act(c, "media", "Now playing", null, On("media"));
+        Act(c, "alwaysLyrics", "Always show lyrics", "The line that is sung now stays in the pill while music plays. A song without synced lyrics shows the usual pill", S("alwaysLyrics") == "True");
         Act(c, "notifications", "Notifications", "Shows the message for 5 seconds. Rest the pointer on it to answer, click it to open the app", On("notifications"));
         Act(c, "codes", "Login codes", "One click copies the code from a notification. The island never shows the digits", On("codes"));
         Act(c, "clipboard", "Copied", "The message, and the clipboard page with your last 24 copies. They stay in memory; only texts you pin are saved, encrypted. Password managers are left out", On("clipboard"));

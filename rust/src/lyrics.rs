@@ -43,6 +43,23 @@ fn simp(s: &str) -> String {
 }
 pub fn bare(t: &str) -> &str { let i = t.char_indices().find(|&(i, c)| i > 0 && ("〈《「【(（[|".contains(c) || ("-–—".contains(c) && (t[..i].ends_with(' ') || !t.is_ascii())))).map_or(t.len(), |x| x.0); let b = t[..i].trim(); if b.is_empty() { t } else { b } }
 fn key_file(k: &str) -> std::path::PathBuf { let mut h = 0xcbf29ce484222325u64; for b in k.bytes() { h = (h ^ b as u64).wrapping_mul(0x100000001b3); } data_dir().join("lyrics").join(format!("w1-{h:016x}.json")) }
+/// the lines as the pill shows them. `w`: how wide a text is there, in heights of the pill
+pub fn pill(title: &str, l: &[Line], w: impl Fn(&str) -> f32) -> crate::model::Sung {
+    use crate::views::{SING, SING_PAD}; let cut = |s: &str| shorten(&s.split_whitespace().collect::<Vec<_>>().join(" "), |x| w(x) <= SING - SING_PAD); let (title, lines) = (cut(title), l.iter().map(|l| cut(&l.text)).collect::<Vec<_>>());
+    crate::model::Sung { w: lines.iter().map(|s| w(s)).fold(w(&title), f32::max), title, lines, wait: false }
+}
+/// a line that is too long ends after a whole word, with "…". Where there are no words, as in Chinese, after a letter
+fn shorten(s: &str, fits: impl Fn(&str) -> bool) -> String {
+    if fits(s) { return s.into(); } let c: Vec<char> = s.chars().collect(); let with = |n: usize| format!("{}…", c[..n].iter().collect::<String>().trim_end_matches(|k: char| k.is_whitespace() || ",;:.-–—(、，。；：".contains(k)));
+    let (mut a, mut b) = (0, c.len()); while a + 1 < b { let n = (a + b) / 2; if fits(&with(n)) { a = n } else { b = n } }
+    let word = if c.get(a).map_or(true, |k| k.is_whitespace()) { a } else { c[..a].iter().rposition(|k| k.is_whitespace()).unwrap_or(0) }; with(if word * 10 >= a * 6 { word } else { a })
+}
+#[cfg(test)]
+#[test] fn long_lines_end_after_a_word() {
+    let n = |m: usize| move |s: &str| s.chars().count() <= m; assert_eq!(shorten("short", n(9)), "short"); assert_eq!(shorten("", n(9)), ""); assert_eq!(shorten("I will always love you, my darling", n(26)), "I will always love you…"); assert_eq!(shorten("I will always love you, my darling", n(16)), "I will always…");
+    assert_eq!(shorten("Supercalifragilistic", n(9)), "Supercal…"); assert_eq!(shorten("月亮代表我的心我爱你有多深", n(7)), "月亮代表我的…"); assert_eq!(shorten("哦 月亮代表我的心我爱你有多深", n(8)), "哦 月亮代表我…"); for m in 1..40 { let s = shorten("Is this the real life? Is this just fantasy?", n(m)); assert!(s.chars().count() <= m.max(1), "{m}: {s}"); assert!(!s.contains(" …")); }
+    let l = |s: &str| Line { t: 0.0, end: 1.0, text: s.into(), words: vec![] }; let p = pill("Title", &[l("  two   words "), l(""), l(&"word ".repeat(60))], |s| s.chars().count() as f32 * 0.21); assert_eq!((p.lines[0].as_str(), p.lines[1].as_str()), ("two words", "")); assert!(p.lines[2].ends_with("word…") && p.w <= crate::views::SING - crate::views::SING_PAD && p.w > 7.0);
+}
 fn to_json(l: &[Line]) -> Value { json!(l.iter().map(|l| json!([l.t, l.end, l.text, l.words.iter().map(|w| json!([w.0, w.1, w.2, w.3])).collect::<Vec<_>>()])).collect::<Vec<_>>()) }
 fn from_json(v: &Value) -> Vec<Line> { v.as_array().map_or(vec![], |a| a.iter().map(|l| Line { t: l[0].as_f64().unwrap_or(0.0), end: l[1].as_f64().unwrap_or(0.0), text: l[2].as_str().unwrap_or("").into(), words: l[3].as_array().map_or(vec![], |w| w.iter().map(|w| (w[0].as_f64().unwrap_or(0.0), w[1].as_f64().unwrap_or(0.0), w[2].as_u64().unwrap_or(0) as u32, w[3].as_u64().unwrap_or(0) as u32)).collect()) }).collect()) }
 /// blocking; runs on the media thread's helper

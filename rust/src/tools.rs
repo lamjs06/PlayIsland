@@ -109,7 +109,8 @@ pub struct Wipe { pub keys: bool, pub mouse: bool, pub black: bool, pub secs: u3
 /// how large the pages are without a choice in Settings, as a part of the pill's own scale
 pub const PAGE: f32 = 1.05;
 pub struct Tools { /// how large pages are, 1 = as the pill
-    pub zoom: f32, pub home: Vec<Set>, /// what the settings turned off
+    pub zoom: f32, pub home: Vec<Set>, /// "Always show lyrics" is on
+    pub sing: bool, /// what the settings turned off
     pub off: Vec<&'static str>, pub msg: Option<Msg>, pub draft: Edit, pub sent: Option<(f64, bool)>, pub notes: Edit, /// notes.dat cannot be read or written now
     pub shut: bool, pub scroll: f32, pub stats: [Stat; 6], pub show: [K; 2], pub care: Care, pub tr: Trans, pub prompt: Prompt, pub wipe: Wipe, pub ocr: String, /// it is shown and copied as Markdown
     pub md: bool, /// the drops of the sets of choices, and the one the mouse holds
@@ -124,7 +125,7 @@ pub struct Tools { /// how large pages are, 1 = as the pill
     pub got: Vec<PathBuf>, /// the day the lesson of Duolingo was done, and the day it was announced
     pub duo_done: i64, pub duo_told: i64, /// the keyboard is here
     pub typing: bool }
-impl Default for Tools { fn default() -> Self { Tools { zoom: 1.0, md: false, segs: Default::default(), sort: 0, roll: Spring::at(0.0), picked: vec![], shelf: Spring::at(0.0), tap: None, zone_at: -9.0, zone_was: None, held: None, home: vec![(W::Player, 1.0)], off: vec![], msg: None, draft: Edit::default(), sent: None, notes: Edit::default(), shut: false, scroll: 0.0, stats: Default::default(), show: [K::Cpu, K::Ram], care: Care::default(), tr: Trans { to: "en".into(), ..Default::default() }, prompt: Prompt { wpm: 140, ..Default::default() }, wipe: Wipe { keys: true, mouse: false, black: false, secs: 30, end: None }, ocr: String::new(), remove: Default::default(), ocr_wait: 0.0, ocr_n: 0, reading: false, len: [25, 5], rest: false, zone: None, file: None, thumb: None, got: vec![], duo_done: 0, duo_told: 0, typing: false } } }
+impl Default for Tools { fn default() -> Self { Tools { zoom: 1.0, sing: false, md: false, segs: Default::default(), sort: 0, roll: Spring::at(0.0), picked: vec![], shelf: Spring::at(0.0), tap: None, zone_at: -9.0, zone_was: None, held: None, home: vec![(W::Player, 1.0)], off: vec![], msg: None, draft: Edit::default(), sent: None, notes: Edit::default(), shut: false, scroll: 0.0, stats: Default::default(), show: [K::Cpu, K::Ram], care: Care::default(), tr: Trans { to: "en".into(), ..Default::default() }, prompt: Prompt { wpm: 140, ..Default::default() }, wipe: Wipe { keys: true, mouse: false, black: false, secs: 30, end: None }, ocr: String::new(), remove: Default::default(), ocr_wait: 0.0, ocr_n: 0, reading: false, len: [25, 5], rest: false, zone: None, file: None, thumb: None, got: vec![], duo_done: 0, duo_told: 0, typing: false } } }
 impl Tools {
     pub fn has(&self, k: &str) -> bool { !self.off.contains(&k) }
     pub fn save(&self) -> Value { json!({ "wpm": self.prompt.wpm, "to": self.tr.to, "len": self.len, "md": self.md, "care": self.care.on, "hold": self.care.hold, "past": self.care.past.iter().map(|(d, n)| [*d, n[0] as i64, n[1] as i64, n[2] as i64]).collect::<Vec<_>>(), "done": self.care.done, "duo": [self.duo_done, self.duo_told], "day": self.care.day, "show": self.show.iter().map(|k| KINDS.iter().position(|x| x == k)).collect::<Vec<_>>() }) }

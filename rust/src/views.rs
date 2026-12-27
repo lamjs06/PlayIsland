@@ -105,7 +105,7 @@ impl View {
     pub fn base(self, m: &Model) -> (f32, f32, f32) { if let Some(z) = crate::tools::size(self, m) { return z; }
         match self {
             View::Idle => (1.95, 1.0, 0.5),
-            View::Music | View::Prog | View::Glance => (4.4, 1.0, 0.5), View::Duo => (5.2, 1.0, 0.5), View::DuoX => (9.45, 3.4, 1.05), View::Timer | View::ProgDone => (6.86, 1.0, 0.5), View::Rec => (4.85, 1.0, 0.5), View::Agent => match m.agent().map(|a| a.work) { None | Some(Work::Working) => (4.4, 1.0, 0.5), Some(w) => (trail(tr(if w == Work::Approval { "Approve" } else { "Answer" }), 0.42, 1.15, 0.0).max(4.4), 1.15, 0.5) },
+            View::Music if m.sings() => ((m.sung.w + SING_PAD).clamp(4.4, SING), 1.0, 0.5), View::Music | View::Prog | View::Glance => (4.4, 1.0, 0.5), View::Duo => (5.2, 1.0, 0.5), View::DuoX => (9.45, 3.4, 1.05), View::Timer | View::ProgDone => (6.86, 1.0, 0.5), View::Rec => (4.85, 1.0, 0.5), View::Agent => match m.agent().map(|a| a.work) { None | Some(Work::Working) => (4.4, 1.0, 0.5), Some(w) => (trail(tr(if w == Work::Approval { "Approve" } else { "Answer" }), 0.42, 1.15, 0.0).max(4.4), 1.15, 0.5) },
             View::TimerX => (9.45, 1.9, 0.95), View::ProgX | View::ProgDoneX => (9.45, 1.9, 1.05), View::TimerSet => (10.6, 4.0, 1.2), View::Call => (if m.the_call().map_or(false, |c| c.phase == Phase::Ringing) { trail(tr("Incoming"), 0.42, 1.0, 0.0).max(4.4) } else { 4.4 }, 1.0, 0.5),
             View::Note => { let (w, h) = m.note.as_ref().map_or((1.95, 1.0), |n| n.n.size()); (w, h, (h / 2.0).min(1.05)) }
             View::Player => (9.4, 4.95, 1.2), // the tabs are as wide as your Home, so a press does not move the edge away from the mouse
@@ -264,7 +264,7 @@ impl Ui<'_, '_> {
                 self.privacy(q);
             }
             View::Glance => self.glance(q),
-            View::Music => { let k = Self::pop(self.age); let z = 0.62 * u; let (x, w) = (q.x + q.h / 2.0, q.x + q.w - self.end(q) - 0.575 * u); p.scaled(k, x, cy, || self.cover(r(x - z / 2.0, cy - z / 2.0, z, z), 0.17)); wave(p, w, cy, u, 5, m, false); }
+            View::Music => { let k = Self::pop(self.age); let z = 0.62 * u; let (x, w) = (q.x + q.h / 2.0, q.x + q.w - self.end(q) - 0.575 * u); p.scaled(k, x, cy, || self.cover(r(x - z / 2.0, cy - z / 2.0, z, z), 0.17)); if m.sings() { self.sung(q); } wave(p, w, cy, u, 5, m, false); }
             View::Agent => self.agent(q), View::Timer => self.timer(q), View::Prog => self.prog(q), View::Rec => self.rec(q),
             View::ProgX => self.prog_x(q), View::ProgDone => self.prog_done(q), View::ProgDoneX => self.prog_done_x(q), View::TimerX => self.timer_x(q), View::TimerSet => self.timer_set(q),
             View::Call => if let Some(c) = m.the_call() {
@@ -282,6 +282,12 @@ impl Ui<'_, '_> {
         }
     }
     /// cover with the flip of a song change: squeeze away, open blurred, sharpen
+    /// the line that is sung now, between the cover and the waveform. The next one rises into its place within a third of a second
+    fn sung(&self, q: R) {
+        let (u, m, p) = (self.u, self.m, self.p); let (x0, x1) = (q.x + q.h / 2.0 + 0.53 * u, q.x + q.w - self.end(q) - 0.815 * u); if x1 - x0 < 0.4 * u { return; } let (now, old, age) = m.sung_now();
+        let k = if crate::sys::calm() { 1.0 } else { let t = (age / 0.32).clamp(0.0, 1.0) as f32; 1.0 - (1.0 - t).powi(3) }; let w = (m.sung.w + 0.1) * u; let put = |s: (&str, bool), dy: f32, a: f32| if a > 0.0 { self.t(s.0, x0, q.cy() + dy * u, w, SING_TEXT, 600, Al::L, if s.1 { GREY } else { WHITE }.a(a)) };
+        p.clip(r(x0 - 1.0, q.y, x1 - x0 + 2.0, q.h), || { put(old, -0.5 * k, 1.0 - k); put(now, 0.5 * (1.0 - k), k); });
+    }
     pub fn cover(&self, q: R, rad: f32) {
         let (p, m) = (self.p, self.m); let t = (m.now - m.flip_at) as f32 * 1000.0; let rad = rad * self.u;
         let sq = |k: f32| r(q.cx() - q.w * k / 2.0, q.y, q.w * k, q.h);
@@ -469,6 +475,8 @@ pub fn tab_under(v: &[f32; 6], x: f32) -> f32 { let x = x.clamp(0.0, v[5]); (0..
 #[test] fn tabs_have_their_places() { for v in [places(false, 0.0), places(true, 0.0), places(true, 0.4), places(true, 1.0)] { for i in 0..=50 { let x = v[5] * i as f32 / 50.0; assert!((place(&v, tab_under(&v, x)) - x).abs() < 1e-4); } } assert_eq!(places(false, 1.0)[5], 3.0); assert_eq!(places(true, 1.0), [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]); }
 /// the tab a page belongs to
 pub fn tab_of(v: View) -> usize { match v { View::Tray => 5, View::Clips => 4, View::Power => 3, View::Grid | View::TimerX | View::TimerSet | View::Remind | View::Calendar | View::Prompt | View::Wipe | View::Trans | View::Notes | View::Breathe | View::Ocr | View::Stats | View::Remove => 1, View::Buds => 2, _ => 0 } }
+/// the pill with lyrics: how wide it gets at most, what the cover, the waveform and the gaps take of that, and the size of the text
+pub const SING: f32 = 11.0; pub const SING_PAD: f32 = 2.26; pub const SING_TEXT: f32 = 0.42;
 /// a bar with a drop of glass on its end while you hold it
 pub fn slide(p: &Pen, k: &crate::drop::Knob, v: R, val: f32, u: f32, c: C, now: f64) {
     let l = k.lift.x as f32; let bar = |p: &Pen| bars::draw(p, Style::Thick, v, Some(val), c, now); if l <= 0.01 { return bar(p); }
