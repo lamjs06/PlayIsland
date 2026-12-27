@@ -3,11 +3,11 @@ use crate::{events::*, model::*, util::*};
 use std::time::Duration;
 pub fn weather_text(c: u32) -> &'static str { match c { 0 => "Clear", 1 => "Mostly clear", 2 => "Partly cloudy", 3 => "Cloudy", 45 | 48 => "Fog", 51..=57 => "Drizzle", 61..=67 | 80..=82 => "Rain", 71..=77 | 85 | 86 => "Snow", 95.. => "Storm", _ => "" } }
 pub fn weather() {
-    small_thread("weather", || { let _ = WAKE.set(std::thread::current()); loop {
+    small_thread("weather", || { let _ = WAKE.set(std::thread::current()); let mut bad = false; loop {
         // the city comes from Settings; without one nothing is asked
         let Some((lat, lon)) = place(&read_json(&data_dir().join("style.json")).unwrap_or_default()) else { std::thread::park(); continue };
         let w = http(&format!("https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m,weather_code&daily=sunset,precipitation_probability_max&timezone=auto&forecast_days=1")).ok().and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()).and_then(|v| { let code = v["current"]["weather_code"].as_u64()? as u32; let day = |k: &str| v["daily"][k][0].as_f64().map(|x| x as f32); Some(Weather { temp: v["current"]["temperature_2m"].as_f64()? as f32, code, text: weather_text(code).into(), aqi: None, sunset: v["daily"]["sunset"][0].as_str()?.split('T').nth(1)?.into(), rain: day("precipitation_probability_max") }) });
-        let ok = w.is_some(); if let Some(mut w) = w { w.aqi = http(&format!("https://air-quality-api.open-meteo.com/v1/air-quality?latitude={lat}&longitude={lon}&current=us_aqi")).ok().and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()).and_then(|v| v["current"]["us_aqi"].as_f64()).map(|x| x as u32); let _ = std::fs::create_dir_all(data_dir().join("cache")); let _ = std::fs::write(data_dir().join("cache").join("weather.json"), serde_json::json!({ "lat": lat, "lon": lon, "at": unix(), "temp": w.temp, "code": w.code, "aqi": w.aqi, "sunset": w.sunset, "rain": w.rain }).to_string()); send(Ev::Weather(w)); }
+        let ok = w.is_some(); if ok == bad { log(if ok { "weather: it answers again" } else { "weather: no answer, tried again every 2 minutes" }); bad = !ok; } if let Some(mut w) = w { w.aqi = http(&format!("https://air-quality-api.open-meteo.com/v1/air-quality?latitude={lat}&longitude={lon}&current=us_aqi")).ok().and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()).and_then(|v| v["current"]["us_aqi"].as_f64()).map(|x| x as u32); let _ = std::fs::create_dir_all(data_dir().join("cache")); let _ = std::fs::write(data_dir().join("cache").join("weather.json"), serde_json::json!({ "lat": lat, "lon": lon, "at": unix(), "temp": w.temp, "code": w.code, "aqi": w.aqi, "sunset": w.sunset, "rain": w.rain }).to_string()); send(Ev::Weather(w)); }
         std::thread::park_timeout(Duration::from_secs(if ok { 1800 } else { 120 }));
     } });
 }
@@ -72,9 +72,10 @@ pub fn updates() { small_thread("updates", || { std::thread::sleep(Duration::fro
 pub fn calendar_on() -> bool { data_dir().join("calendar.txt").exists() || data_dir().join("calendar.ics").exists() }
 /// calendar.txt holds the private Google link; it stays in that file and is never logged
 pub fn calendar() {
-    small_thread("calendar", || { let _ = AGAIN.set(std::thread::current()); loop {
+    small_thread("calendar", || { let _ = AGAIN.set(std::thread::current()); let mut bad = false; loop {
         if !calendar_on() { std::thread::park(); continue; }
         let t = std::fs::read_to_string(data_dir().join("calendar.txt")).ok().map(|s| s.trim_start_matches('\u{feff}').trim().to_string()).filter(|s| s.starts_with("https://")).and_then(|u| http(&u).ok()).or_else(|| std::fs::read_to_string(data_dir().join("calendar.ics")).ok());
+        if t.is_some() == bad { log(if t.is_some() { "calendar: it answers again" } else { "calendar: no answer, tried again every 2 minutes" }); bad = t.is_none(); }
         if let Some(t) = &t { let off = local_offset(); let now = unix() as i64 + off; let day = now - now.rem_euclid(86400); send(Ev::Events(ics(t, day - 62 * 86400, day + 366 * 86400, off))); }
         std::thread::park_timeout(Duration::from_secs(if t.is_some() { 900 } else { 120 }));
     } });
