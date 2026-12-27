@@ -172,17 +172,31 @@ pub(crate) fn processes() -> Vec<(u32, u32, String)> { unsafe {
     while more.is_ok() { let n = e.szExeFile.iter().position(|c| *c == 0).unwrap_or(e.szExeFile.len()); out.push((e.th32ProcessID, e.th32ParentProcessID, String::from_utf16_lossy(&e.szExeFile[..n]))); more = Process32NextW(h, &mut e); }
     let _ = CloseHandle(h); out
 } }
+/// The cameras that run, and the program behind each; None: Windows does not say which. Every report of Windows is the whole truth of that moment, an empty one too: "no camera is used".
+/// It must take the place of what was known before, or the dot stays until another program looks for cameras
+type Films = Vec<(String, Option<u32>)>;
+fn filming(report: Vec<(String, Vec<(Option<u32>, bool)>)>) -> Films { report.into_iter().filter_map(|(id, who)| who.into_iter().find(|w| w.1).map(|w| (id, w.0))).collect() }
+/// a program that is gone uses no camera, whatever the last report said. `runs` is asked only while there is something to ask
+fn camera_on(on: &Films, runs: impl Fn(&[u32]) -> bool) -> bool { let p: Vec<u32> = on.iter().filter_map(|c| c.1).collect(); p.len() < on.len() || !p.is_empty() && runs(&p) }
+fn any_runs(p: &[u32]) -> bool { processes().iter().any(|x| p.contains(&x.0)) }
+/// as measured on 27 December 2026 with a program that was ended while it used the camera
+#[cfg(test)]
+#[test] fn the_camera_dot_goes_with_the_camera() {
+    let usb = || "usb".to_string(); let virt = || "virtual".to_string(); let on = filming(vec![(usb(), vec![(Some(7), true)]), (virt(), vec![(Some(8), false), (Some(9), false)])]); assert_eq!(on, [(usb(), Some(7))]); assert!(camera_on(&on, |p| p == [7]));
+    let late = filming(vec![(usb(), vec![(Some(7), true)])]); assert!(!camera_on(&late, |_| false), "it still says 7, but 7 has ended"); assert_eq!(filming(vec![]), [], "the last report is empty"); assert!(!camera_on(&vec![], |_| panic!("nobody to ask about"))); assert_eq!(filming(vec![(usb(), vec![])]), []);
+    let two = filming(vec![(usb(), vec![(Some(7), false), (Some(8), true)]), (virt(), vec![(Some(9), true)])]); assert!(camera_on(&two, |p| p.contains(&9)), "one of them still runs"); assert!(camera_on(&filming(vec![(usb(), vec![(None, true)])]), |_| false), "not known who: better a dot too many");
+}
 /// Windows calls it when a program starts or stops a camera
 #[implement(windows::Win32::Media::MediaFoundation::IMFSensorActivitiesReportCallback)]
-struct CamCb(std::sync::Arc<std::sync::Mutex<Vec<String>>>, isize);
+struct CamCb(std::sync::Arc<std::sync::Mutex<Films>>, isize);
 impl windows::Win32::Media::MediaFoundation::IMFSensorActivitiesReportCallback_Impl for CamCb_Impl {
     fn OnActivitiesReport(&self, r: Option<&windows::Win32::Media::MediaFoundation::IMFSensorActivitiesReport>) -> Result<()> { unsafe {
-        let Some(r) = r else { return Ok(()) }; let mut on = self.0.hold();
+        let Some(r) = r else { return Ok(()) }; let mut all = vec![];
         for i in 0..r.GetCount()? {
             let s = r.GetActivityReport(i)?; let mut b = [0u16; 512]; let mut n = 0; s.GetSymbolicLink(&mut b, &mut n)?; let id = String::from_utf16_lossy(&b[..(n as usize).min(512)]);
-            on.retain(|x| *x != id); if (0..s.GetProcessCount()?).any(|j| s.GetProcessActivity(j).and_then(|a| a.GetStreamingState()).map_or(false, |b| b.as_bool())) { on.push(id); }
+            all.push((id, (0..s.GetProcessCount()?).filter_map(|j| s.GetProcessActivity(j).ok()).map(|a| (a.GetProcessId().ok().filter(|p| *p != 0), a.GetStreamingState().map_or(false, |b| b.as_bool()))).collect()));
         }
-        drop(on); let _ = SetEvent(HANDLE(self.1 as _)); Ok(())
+        *self.0.hold() = filming(all); let _ = SetEvent(HANDLE(self.1 as _)); Ok(())
     } }
 }
 pub fn call_app(users: &[String]) -> Option<String> { users.iter().find_map(|u| { let l = u.to_lowercase(); if l.contains("whatsapp") { Some("WhatsApp".into()) } else if l.contains("discord") { Some("Discord".into()) } else { None } }) }
@@ -197,7 +211,7 @@ pub fn privacy() {
         loop {
             // armed before reading, so no change is missed
             if reg && !armed { armed = RegNotifyChangeKeyValue(k, true, REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_CHANGE_NAME, wake, true).is_ok(); }
-            let mut m = in_use("microphone"); if let Some(e) = &e { m.extend(mics(e)); } let c = !cams.hold().is_empty() || !in_use("webcam").is_empty(); let films = || { let mut f = in_use("graphicsCaptureProgrammatic"); f.extend(in_use("graphicsCaptureWithoutBorder")); f };
+            let mut m = in_use("microphone"); if let Some(e) = &e { m.extend(mics(e)); } let on = cams.hold().clone(); let c = camera_on(&on, any_runs) || !in_use("webcam").is_empty(); let films = || { let mut f = in_use("graphicsCaptureProgrammatic"); f.extend(in_use("graphicsCaptureWithoutBorder")); f };
             // a screenshot is over at once and gets no dot
             let mut f = films(); if !f.is_empty() && !last.2 { std::thread::sleep(Duration::from_millis(1200)); f = films(); if !f.is_empty() { log(&format!("screen recorded by {}", f.join(", "))); } } let screen = !f.is_empty(); let now = (c, !m.is_empty(), screen, !in_use("location").is_empty(), call_app(&m));
             if now != last { last = now.clone(); send(Ev::Privacy { cam: now.0, mic: now.1, screen: now.2, place: now.3, call: now.4 }); }
@@ -216,6 +230,15 @@ mod in_use_now {
         for _ in 0..8 { let t = std::time::Instant::now(); let m = mics(&e); println!("mic {m:?} ({} us) cam {:?}", t.elapsed().as_micros(), cams.hold()); std::thread::sleep(Duration::from_millis(1000)); } let _ = w.Stop();
     } }
 }
+
+/// the real camera, on for 4 s: the dot comes, and goes within 3 s after the program was ended. The pictures go nowhere: cargo test real_camera -- --ignored --nocapture
+#[cfg(test)]
+#[test] #[ignore] fn real_camera() { unsafe {
+    use std::time::Instant; use windows::Win32::Media::MediaFoundation::*; let _ = CoInitializeEx(None, COINIT_MULTITHREADED); let _ = MFStartup(MF_VERSION, MFSTARTUP_LITE); let cams = std::sync::Arc::new(std::sync::Mutex::new(vec![])); let wake = CreateEventW(None, false, false, None).unwrap(); let w = MFCreateSensorActivityMonitor(&IMFSensorActivitiesReportCallback::from(CamCb(cams.clone(), wake.0 as isize))).unwrap(); w.Start().unwrap();
+    let on = || { let c = cams.hold().clone(); camera_on(&c, any_runs) }; let wait = |want: bool, s: f32| { let t = Instant::now(); while on() != want && t.elapsed().as_secs_f32() < s { std::thread::sleep(Duration::from_millis(20)); } assert_eq!(on(), want); t.elapsed().as_secs_f32() }; std::thread::sleep(Duration::from_secs(1)); assert!(!on(), "a camera is in use already");
+    let cam = soon(windows::Devices::Enumeration::DeviceInformation::FindAllAsyncDeviceClass(windows::Devices::Enumeration::DeviceClass::VideoCapture)).unwrap().into_iter().next().unwrap().Name().unwrap().to_string(); let mut c = hidden(std::process::Command::new(crate::app::ffmpeg().unwrap()).args(["-loglevel", "error", "-f", "dshow", "-i"]).arg(format!("video={cam}")).args(["-f", "null", "-"])).stdin(std::process::Stdio::null()).spawn().unwrap();
+    println!("on after {:.2} s", wait(true, 10.0)); std::thread::sleep(Duration::from_secs(4)); assert!(on()); let _ = c.kill(); let _ = c.wait(); println!("off after {:.2} s", wait(false, 3.0)); std::thread::sleep(Duration::from_secs(2)); assert!(!on() && cams.hold().is_empty(), "{:?}", cams.hold()); let _ = w.Stop();
+} }
 
 // ---- toasts ----
 /// is this toast a ringing call? returns the caller
@@ -288,6 +311,13 @@ fn device_levels() -> Vec<(String, u8)> { unsafe {
 /// needs Bluetooth devices: cargo test real_levels -- --ignored --nocapture
 #[cfg(test)]
 #[test] #[ignore] fn real_levels() { let t = std::time::Instant::now(); let v = device_levels(); println!("{} ms", t.elapsed().as_millis()); for (n, b) in &v { println!("{n} | {b} | asked by name: {:?}", bt_battery(n)); } }
+/// Windows can know two levels of the same earbuds: "Buds" is from the first time it met them and can stay at 100, "Buds Hands-Free AG" is what they say while they are connected
+fn level_of(name: &str, all: &[(String, u8)]) -> Option<u8> { let ok = |f: &dyn Fn(&str) -> bool| all.iter().filter(|(n, b)| f(n) && (1..=100).contains(b)).map(|x| x.1).min(); ok(&|n| n.strip_prefix(name).map_or(false, |r| r.starts_with(" Hands-Free"))).or_else(|| ok(&|n| n == name)) }
+#[cfg(test)]
+#[test] fn the_level_while_connected_counts() {
+    let v = |x: &[(&str, u8)]| x.iter().map(|(n, b)| (n.to_string(), *b)).collect::<Vec<_>>(); let real = v(&[("Sam's Buds4 Pro", 100), ("Sam's Buds4 Pro", 100), ("Sam's Buds4 Pro Hands-Free AG", 87), ("Mouse", 40)]); assert_eq!(level_of("Sam's Buds4 Pro", &real), Some(87)); assert_eq!(level_of("Mouse", &real), Some(40)); assert_eq!(level_of("Sam's Buds4", &real), None, "another device"); assert_eq!(level_of("X", &real), None);
+    assert_eq!(level_of("A", &v(&[("A", 60), ("A Hands-Free AG", 0)])), Some(60), "0 is not known");
+}
 fn bt_battery(name: &str) -> Option<u8> {
     level_of(name, &device_levels())
 }
@@ -311,13 +341,6 @@ pub fn bluetooth() {
 // ---- downloads, copies, Quick Share ----
 /// full size of a running download. Chrome and Edge keep running downloads in a LevelDB (`shared_proto_db`), not in their history; its log is plain
 /// shortcut: reads only the log, not the packed .ldb files; right after a repack the size is unknown until the browser writes again
-/// Windows can know two levels of the same earbuds: "Buds" is from the first time it met them and can stay at 100, "Buds Hands-Free AG" is what they say while they are connected
-fn level_of(name: &str, all: &[(String, u8)]) -> Option<u8> { let ok = |f: &dyn Fn(&str) -> bool| all.iter().filter(|(n, b)| f(n) && (1..=100).contains(b)).map(|x| x.1).min(); ok(&|n| n.strip_prefix(name).map_or(false, |r| r.starts_with(" Hands-Free"))).or_else(|| ok(&|n| n == name)) }
-#[cfg(test)]
-#[test] fn the_level_while_connected_counts() {
-    let v = |x: &[(&str, u8)]| x.iter().map(|(n, b)| (n.to_string(), *b)).collect::<Vec<_>>(); let real = v(&[("Sam's Buds4 Pro", 100), ("Sam's Buds4 Pro", 100), ("Sam's Buds4 Pro Hands-Free AG", 87), ("Mouse", 40)]); assert_eq!(level_of("Sam's Buds4 Pro", &real), Some(87)); assert_eq!(level_of("Mouse", &real), Some(40)); assert_eq!(level_of("Sam's Buds4", &real), None, "another device"); assert_eq!(level_of("X", &real), None);
-    assert_eq!(level_of("A", &v(&[("A", 60), ("A Hands-Free AG", 0)])), Some(60), "0 is not known");
-}
 fn dl_total(part: &std::path::Path) -> Option<u64> {
     let la = std::path::PathBuf::from(std::env::var("LOCALAPPDATA").ok()?);
     ["Google\\Chrome", "Microsoft\\Edge"].iter().find_map(|b| std::fs::read_dir(la.join(b).join("User Data\\Default\\shared_proto_db")).ok()?.flatten().map(|e| e.path()).filter(|p| p.extension().map_or(false, |x| x == "log")).find_map(|p| log_total(&std::fs::read(p).ok()?, &part.to_string_lossy())))

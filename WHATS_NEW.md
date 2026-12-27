@@ -6,6 +6,7 @@ This update is for everybody whose PC is not like mine: other screens, other gra
 - **The island has the right size on every screen.** Without the menu bar of WacOS it was too small, most of all on large screens. It also follows at once when you change the scale or the resolution. On wide and upright screens the cards of the lock screen keep their shape.
 - **Clicks land.** The part that takes the mouse now lies exactly where you see the island, also when another program puts its bar at the top.
 - **The red dot goes away.** It stayed when an app had crashed while it recorded the screen. The same goes for the camera, microphone and location dots.
+- **The green dot goes as soon as the camera is off.** After Face ID it could stay until another program looked for a camera.
 - **The message when earbuds connect shows the right battery.** It could say 100 % every time, an old number of Windows. It now has the number of the battery page.
 - **Screen recording.** PlayIsland finds ffmpeg right after it is installed. If it is missing, click the message and PlayIsland installs it. When a recording cannot start or stops by itself, the island says so.
 - **Fewer false virus warnings.** PlayIsland starts no hidden scripts any more: the old PowerShell version that still came along is gone, and what it did is now part of the program. Every file also says what it is and who made it.
@@ -31,6 +32,7 @@ This update is for everybody whose PC is not like mine: other screens, other gra
 - **岛在每种屏幕上都有合适的大小。** 以前没有 WacOS 菜单栏时岛会太小，在大屏幕上尤其明显。更改缩放或分辨率后，岛也会立即调整。在超宽屏和竖屏上，锁屏卡片也会保持原来的形状。
 - **点按有反应了。** 响应鼠标的区域现在与你看到的岛完全一致，即使其他程序在屏幕顶部放了工具栏也一样。
 - **红点会消失。** 以前应用在录屏时崩溃，红点会一直留着。摄像头、麦克风和定位的圆点也一样修好了。
+- **摄像头关闭后，绿点会马上消失。** 以前使用 Face ID 后，绿点可能一直留着，直到其他程序访问摄像头。
 - **耳机连接时的提示显示正确的电量。** 以前可能总是显示 100 %，那是 Windows 的旧数值。现在与电池页面的数字一致。
 - **录屏。** 安装 ffmpeg 后，PlayIsland 马上就能找到它。如果没有安装，点按提示即可安装。录屏无法开始或自行停止时，岛会告诉你。
 - **更少的病毒误报。** PlayIsland 不再启动任何隐藏脚本：一直随附的旧 PowerShell 版本已移除，其功能已直接写入程序。每个文件也都注明了名称和作者。
