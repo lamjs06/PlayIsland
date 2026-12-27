@@ -27,7 +27,7 @@ pub fn start() {
             let mut tok = private(&data_dir(), TOKEN.0, TOKEN.1).and_then(|t| t["access_token"].as_str().map(String::from)); if let Some(t) = &tok { if ask(&mut f, "AUTHENTICATE", json!({ "access_token": t })).is_none() { tok = None; } }
             if tok.is_none() {
                 let code = ask(&mut f, "AUTHORIZE", json!({ "client_id": id, "scopes": ["rpc", "rpc.voice.read", "rpc.voice.write"] }))?["code"].as_str()?.to_string();
-                let t: Value = serde_json::from_str(&ureq::post("https://discord.com/api/oauth2/token").send_form(&[("client_id", &id), ("client_secret", &secret), ("grant_type", "authorization_code"), ("code", &code), ("redirect_uri", "http://localhost")]).ok()?.into_string().ok()?).ok()?;
+                let t: Value = serde_json::from_str(&ureq::post("https://discord.com/api/oauth2/token").timeout(std::time::Duration::from_secs(10)).send_form(&[("client_id", &id), ("client_secret", &secret), ("grant_type", "authorization_code"), ("code", &code), ("redirect_uri", "http://localhost")]).ok()?.into_string().ok()?).ok()?;
                 ask(&mut f, "AUTHENTICATE", json!({ "access_token": t["access_token"] }))?; if !crate::needs::seal(&data_dir().join("discord-token.dat"), t.to_string().as_bytes()) { log("discord: the token could not be saved"); }
             }
             let ch = ask(&mut f, "GET_SELECTED_VOICE_CHANNEL", json!({}))?; let who = ch["name"].as_str().filter(|s| !s.is_empty()).map(String::from); let muted = ask(&mut f, "GET_VOICE_SETTINGS", json!({}))?["mute"] == true; send(Ev::Call(CallInfo { who: who.clone(), muted }));

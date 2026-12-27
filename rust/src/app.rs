@@ -899,7 +899,7 @@ impl App {
         if self.rec.is_some() { self.stop_rec(false); return; } if ENC.hold().is_none() { return find_encoder(); } let t = self.m.clock; let dir = PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default()).join("Videos\\Recordings"); let _ = std::fs::create_dir_all(&dir); let f = dir.join(format!("Screen Recording {:04}-{:02}-{:02} at {:02}.{:02}.{:02}.mp4", t.y, t.mo, t.d, t.h, t.mi, t.s));
         let Some(e) = *ENC.hold() else { return };
         let s = if self.on("recSound", true) { crate::sound::start() } else { None }; let r = grab(e, s.as_ref(), &f); let s = s.map(|s| s.0);
-        match r { Ok(c) => { self.rec = Some((c, f, s)); self.m.rec = Some(self.m.now); self.opened = None; } Err(_) => { *ENC.hold() = None; rec_note(NO_FFMPEG, "Click to install") } } self.dirty = true;
+        match r { Ok(c) => { if matches!(self.m.note.as_ref().map(|n| &n.n), Some(Note::Text(crate::signs::RECORD, ..))) { self.m.note = None; } self.rec = Some((c, f, s)); self.m.rec = Some(self.m.now); self.opened = None; } Err(_) => { *ENC.hold() = None; rec_note(NO_FFMPEG, "Click to install") } } self.dirty = true;
     }
     /// ffmpeg finishes the file itself when it reads "q"; a killed one would be unplayable
     fn stop_rec(&mut self, wait: bool) { let Some((mut c, f, s)) = self.rec.take() else { return }; self.m.rec = None; if !wait { self.note(Note::Saved, 0.9); } if let Some(mut i) = c.stdin.take() { let _ = i.write_all(b"q"); } let mut end = move || { for _ in 0..60 { if matches!(c.try_wait(), Ok(Some(_))) { break; } std::thread::sleep(Duration::from_millis(100)); } let _ = c.kill(); if let Some(s) = &s { crate::sound::release(s); } if f.exists() { log(&format!("recording saved: {}", f.display())); } else { *ENC.hold() = None; send(Ev::Note(Note::Text(0xE783, RED, crate::lang::tr("Recording failed").into(), String::new()), 3.0)); } }; if wait { end() } else { small_thread("rec-end", end) } }
@@ -931,7 +931,9 @@ fn works(ff: &std::path::Path, e: &str) -> bool {
 }
 fn rec_note(a: &str, b: &str) { send(Ev::Note(Note::Text(0xE783, RED, crate::lang::tr(a).into(), crate::lang::tr(b).into()), 5.0)) }
 /// tries them once, at the first recording, and starts it with the first that works
-fn find_encoder() { small_thread("encoder", || { let Some(ff) = ffmpeg() else { return rec_note(NO_FFMPEG, "Click to install") }; match ENCODERS.iter().find(|e| works(&ff, e)) { Some(e) => { log(&format!("recording: with {}", e.split(' ').next().unwrap_or(""))); *ENC.hold() = Some(e); send(Ev::Record) } None => rec_note("Recording failed", "") } }); }
+fn find_encoder() { static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false); if BUSY.swap(true, Relaxed) { return; } small_thread("encoder", || { let Some(ff) = ffmpeg() else { BUSY.store(false, Relaxed); return rec_note(NO_FFMPEG, "Click to install") };
+    // this can take some seconds on a PC where the first ones fail: say that the press was heard
+    send(Ev::Note(Note::Text(crate::signs::RECORD, RED, crate::lang::tr("Getting ready").into(), String::new()), 12.0)); let e = ENCODERS.iter().find(|e| works(&ff, e)); BUSY.store(false, Relaxed); match e { Some(e) => { log(&format!("recording: with {}", e.split(' ').next().unwrap_or(""))); *ENC.hold() = Some(e); send(Ev::Record) } None => rec_note("Recording failed", "") } }); }
 /// the sign of the note about a newer version
 const NEWER: u32 = 0xE896;
 const NO_FFMPEG: &str = "Recording needs ffmpeg";
