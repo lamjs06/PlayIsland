@@ -14,8 +14,9 @@
 | Notch and pill end at the same height | Failed before: the notch was 4 px lower at 100 %. Passes now at 100, 125, 150 and 200 % | `the_notch_ends_where_the_pill_ends` | `fit` in `app.rs` |
 | New shape without a restart | Passed | `the_tools_work_together` | |
 | Settings keys against the app | Passed. Without the line that reads `shape` the test fails, as it should | `keys.rs` | |
+| A chat message such as "can we video call later?" | Failed before: it counted as a ringing call, in English too. Passes now | `finds_the_caller_in_other_languages` | `call_line` in `sys.rs` |
 | WhatsApp calls in Chinese and Malay | Passed with sample texts only | `call_window_in_other_languages`, `finds_the_caller_in_other_languages` | `sys.rs` |
-| Padlock ball: Space twice, a song that ends, a call, a failed face, all in the middle of a movement | Passed: no jump, right size at the end | `the_lock_waits_with_the_padlock_beside_it`, `padlock.png` | |
+| Padlock ball: Space twice, a song that ends, a call, a failed face, a password, all in the middle of a movement | Passed: no jump, right size at the end | `the_lock_waits_with_the_padlock_beside_it`, `padlock.png` | |
 | A PC without a battery | Failed before by reading the code: it got a made-up full battery. Not seen on such a PC | `power` in `app.rs` | Fixed |
 | Broken settings file | Passed: put aside as `.bad`, the defaults count | island started with a broken `style.json` | |
 | Folder with Chinese letters and a space | Passed for the data folder | island started there, no error in its log | |
@@ -28,14 +29,16 @@ Chrome 159 in English and Edge 159 in Chinese. 10 presses of each button.
 | Case | Chrome | Edge |
 |---|---|---|
 | Page in front | 20 of 20, 0.13 to 0.16 s | 20 of 20, 0.13 to 0.19 s |
-| Behind another window | 20 of 20, 0.13 to 0.16 s, end works | Camera 10 of 10 and end work. The microphone was not repeated here after its fix |
+| Behind another window | 20 of 20, 0.13 to 0.16 s, end works | 20 of 20, 0.13 to 0.20 s, end works |
 | Another tab in front | Buttons go away, "open" brings the tab back in 0.5 s, end works | The same, 0.6 s |
+
+Also passed in Chrome, with the microphone counted as in use: the page before you join is no call, and a closed Meet page ends the call although the microphone is still in use.
 
 Found and fixed: in Edge the favourites button also has Ctrl + D and was taken for the microphone. Now only buttons inside the page count.
 
 ## Performance
 
-CPU is a share of one core, release build, 60 s each.
+CPU is a share of one core, release build, 60 s each. Idle, music and Meet were measured in a test program that runs beside the island, without the watchers for keys, mouse, Lenovo and Do Not Disturb and with a made-up song. So they are lower than in real use and cannot be compared directly with the table in `DECISIONS.md`. An agent was working all the time, so the installed island was never idle.
 
 | State | Target | Result |
 |---|---|---|

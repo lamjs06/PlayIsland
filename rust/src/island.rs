@@ -281,13 +281,15 @@ mod tests {
     #[test] fn the_lock_waits_with_the_padlock_beside_it() {
         let mut m = Model::default(); let mut i = Island::new(); let go = |i: &mut Island, m: &mut Model, s: f64| { let mut x = i.rect(0.0, 0.0, 1.0); for _ in 0..(s * 200.0) as i32 { i.go(View::Lock, m); i.step(0.005, m); m.now += 0.005; let q = i.rect(0.0, 0.0, 1.0); assert!((q.x - x.x).abs() < 0.2 && (q.w - x.w).abs() < 0.3, "a jump from {x:?} to {q:?}"); x = q; } };
         let at = |i: &Island, l: f32, w: f32| { let q = i.rect(0.0, 0.0, 1.0); assert!((q.x - l).abs() < 0.01 && (q.w - w).abs() < 0.01 && q.h == 1.0, "{q:?}"); };
-        go(&mut i, &mut m, 2.0); at(&i, -0.975, 1.95); assert!(i.runs.is_none() && (i.reach().1 - 2.215).abs() < 0.001);
+        go(&mut i, &mut m, 2.0); at(&i, -1.875, 2.85); assert!(i.runs.is_none() && (i.reach().1 - 2.215).abs() < 0.001);
         m.track(&[Live::Rec]); m.rec = Some(0.0); go(&mut i, &mut m, 2.0); at(&i, -1.875, 2.85); assert_eq!((i.runs, i.idle.x), (Some(View::Rec), 1.0));
         m.scan(Scan::Wait); go(&mut i, &mut m, 0.1); m.scan(Scan::Rest); go(&mut i, &mut m, 0.1); m.scan(Scan::Wait); m.track(&[Live::Rec, Live::Media]); go(&mut i, &mut m, 2.0); let q = i.rect(0.0, 0.0, 1.0); assert!((q.w - 5.17).abs() < 0.01 && q.cx().abs() < 0.01 && i.idle.x == 0.0 && i.reach().1 < 2.6);
         // a call comes before the search for a face, without a name, and the search is still there after it
         m.call = Some(Call { app: "WhatsApp".into(), who: "Ana".into(), phase: Phase::Ringing, since: m.now, muted: false, can_mute: false, can_end: false, can_answer: false, can_cam: false, cam_on: false, quiet: false }); go(&mut i, &mut m, 2.0); assert_eq!(i.runs, Some(View::Call)); assert_eq!(i.h.x, 1.0);
         m.call = None; go(&mut i, &mut m, 2.0); assert!((i.w.x - 5.17).abs() < 0.01); m.scan(Scan::No); go(&mut i, &mut m, 0.5); m.scan(Scan::Wait); go(&mut i, &mut m, 0.2); m.scan(Scan::No); go(&mut i, &mut m, 3.0); at(&i, -1.875, 2.85); assert_eq!(i.runs, Some(View::Music));
-        m.track(&[]); m.rec = None; go(&mut i, &mut m, 2.0); at(&i, -0.975, 1.95); m.scan(Scan::Yes); go(&mut i, &mut m, 1.0); assert!((i.w.x - 5.17).abs() < 0.01); m.scan(Scan::Open); go(&mut i, &mut m, 1.0); at(&i, -0.975, 1.95); assert_eq!(i.reach().1, 0.0);
+        m.track(&[]); m.rec = None; go(&mut i, &mut m, 2.0); at(&i, -1.875, 2.85); m.scan(Scan::Yes); go(&mut i, &mut m, 1.0); assert!((i.w.x - 5.17).abs() < 0.01); m.scan(Scan::Open); go(&mut i, &mut m, 1.0); at(&i, -0.975, 1.95); assert_eq!(i.reach().1, 0.0);
+        // a password: the island goes straight into what it shows on the desktop, and the ball flows in on the way
+        for v in [View::Idle, View::Music] { let mut i = Island::new(); m.scan = (Scan::Rest, m.now, Scan::Rest, m.now); go(&mut i, &mut m, 2.0); assert!(i.reach().1 > 2.2); let mut x = i.rect(0.0, 0.0, 1.0); for _ in 0..400 { i.go(v, &m); i.step(0.005, &m); m.now += 0.005; let q = i.rect(0.0, 0.0, 1.0); assert!((q.x - x.x).abs() < 0.2 && (q.w - x.w).abs() < 0.3, "{v:?}: a jump from {x:?} to {q:?}"); x = q; } assert!(x.cx().abs() < 0.01 && i.reach().1 == 0.0 && i.runs.is_none(), "{v:?} {x:?}"); }
         // an agent and a lesson never show there
         m.track(&[Live::Ai, Live::Duo]); assert!(m.on_lock().is_none());
     }

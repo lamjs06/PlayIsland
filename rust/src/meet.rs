@@ -72,7 +72,10 @@ struct Call { h: HWND, who: String, /// the title of its page
 fn joined(leave: bool, found: bool, said: bool, mic: bool) -> bool { leave || mic && !(found && said) }
 unsafe fn find(e: &Eyes) -> Option<Call> {
     for h in windows_of_browsers() { let Some(who) = name(&title(h).0) else { continue }; let b = e.buttons(h).unwrap_or_default(); let said = b.read().is_ok_and(|r| r.0.is_some() || r.1.is_some());
-        if joined(b.leave.is_some(), b.mic.is_some() || b.cam.is_some(), said, MIC.load(Relaxed)) { let page = Some(b.page.clone()).filter(|p| name(p).is_some()).unwrap_or(format!("Meet – {who}")); return Some(Call { h, who: name(&page).unwrap_or(who), page, b, strip: None, lost: 0, seen: Instant::now(), front: Some(Instant::now() - Duration::from_secs(1)) }); } } None
+        let on = |b: &Buttons, said| joined(b.leave.is_some(), b.mic.is_some() || b.cam.is_some(), said, MIC.load(Relaxed));
+        // without "Leave" it may be the page before you join, still being built: only what stays so for 2 s is a call
+        let (mut b, mut said) = (b, said); for _ in 0..2 { if b.leave.is_some() || !on(&b, said) { break; } std::thread::sleep(Duration::from_secs(1)); b = e.buttons(h).unwrap_or_default(); said = b.read().is_ok_and(|r| r.0.is_some() || r.1.is_some()); }
+        if on(&b, said) { let page = Some(b.page.clone()).filter(|p| name(p).is_some()).unwrap_or(format!("Meet – {who}")); return Some(Call { h, who: name(&page).unwrap_or(who), page, b, strip: None, lost: 0, seen: Instant::now(), front: Some(Instant::now() - Duration::from_secs(1)) }); } } None
 }
 impl Call {
     /// what can be said about the call now; none = it is over
@@ -87,11 +90,12 @@ impl Call {
             self.lost += 1; return (self.lost < 4).then_some(bare);
         }
         // another tab is in front: the call goes on as long as its tab is there
-        self.b = Buttons::default(); if self.front.take().is_none() && self.lost == 0 && self.seen.elapsed() < Duration::from_secs(2) { return Some(bare); } self.seen = Instant::now();
+        self.b = Buttons::default(); if self.front.take().is_none() && self.lost == 0 && self.seen.elapsed() < Duration::from_secs(2) { return Some(bare); } self.seen = Instant::now(); let mut rows = false;
         for h in std::iter::once(self.h).chain(windows_of_browsers()) { if !IsWindow(h).as_bool() { continue; }
             if h != self.h && name(&title(h).0).is_some() { self.h = h; self.strip = None; self.lost = 0; self.front = Some(Instant::now()); return Some(bare); }
-            let s = if h == self.h { self.strip.take() } else { None }.or_else(|| e.strip(h).ok()); if let Some(s) = s { if let Ok(Some(_)) = e.tab(&s, &self.page) { self.h = h; self.strip = Some(s); self.lost = 0; return Some(bare); } } }
-        self.lost += 1; (mic || self.lost < 2).then_some(bare)
+            let s = if h == self.h { self.strip.take() } else { None }.or_else(|| e.strip(h).ok()); if let Some(s) = s { let t = e.tab(&s, &self.page); rows |= t.is_ok(); if let Ok(Some(_)) = t { self.h = h; self.strip = Some(s); self.lost = 0; return Some(bare); } } }
+        // its tab is closed. A browser whose tabs cannot be read: the microphone decides
+        self.lost += 1; (self.lost < 2 || mic && !rows).then_some(bare)
     }
     /// brings the page to the front, also out of a tab behind another one
     unsafe fn open(&mut self, e: &Eyes) { if name(&title(self.h).0).is_none() { if let Some(t) = self.strip.take().or_else(|| e.strip(self.h).ok()).and_then(|s| e.tab(&s, &self.page).ok().flatten()) { let _ = t.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId).and_then(|p| p.Select()); } } if IsIconic(self.h).as_bool() { let _ = ShowWindow(self.h, SW_RESTORE); } let _ = SetForegroundWindow(self.h); }
@@ -134,9 +138,9 @@ mod tests {
     #[test] fn a_call_begins_when_you_have_joined() { assert!(joined(true, true, true, false) && joined(true, true, true, true)); assert!(!joined(false, true, true, true) && !joined(false, false, false, false)); assert!(joined(false, true, false, true) && joined(false, false, false, true), "a language or a browser we cannot read: the microphone decides"); }
     /// a page that is open now: finds the call, presses its buttons `PLAYISLAND_MEET` times each, tells how long every answer took, then only listens. "open" brings its tab back, "leave" as the last word ends the call
     #[test] #[ignore = "needs an open Meet page"] fn presses_a_real_page() {
-        let n = std::env::var("PLAYISLAND_MEET").unwrap_or_default(); let times: usize = n.split(' ').next().and_then(|x| x.parse().ok()).unwrap_or(0); let secs: u64 = n.split(' ').nth(1).and_then(|x| x.parse().ok()).unwrap_or(5); let r = crate::events::channel(); start();
+        let n = std::env::var("PLAYISLAND_MEET").unwrap_or_default(); let times: usize = n.split(' ').next().and_then(|x| x.parse().ok()).unwrap_or(0); let secs: u64 = n.split(' ').nth(1).and_then(|x| x.parse().ok()).unwrap_or(5); MIC.store(n.contains("mic"), Relaxed); let r = crate::events::channel(); start();
         let wait = |ms: u64| { let t = Instant::now(); while t.elapsed() < Duration::from_millis(ms) { if let Ok(Ev::Meet(m)) = r.recv_timeout(Duration::from_millis(5)) { return Some(m); } } None };
-        let t = Instant::now(); let mut now = None; while now.is_none() && t.elapsed().as_secs() < 20 { tell(Do::Look); now = wait(500).flatten(); } let Some(mut now) = now else { panic!("no call was found") }; println!("found after {} ms: mic {:?} cam {:?} end {}", t.elapsed().as_millis(), now.mic, now.cam, now.end);
+        let t = Instant::now(); let mut now = None; while now.is_none() && t.elapsed().as_secs() < if n.contains("waits") { 8 } else { 20 } { tell(Do::Look); now = wait(500).flatten(); } let Some(mut now) = now else { if n.contains("waits") { return println!("no call, as it should be"); } panic!("no call was found") }; assert!(!n.contains("waits"), "the page before joining counts as a call"); println!("found after {} ms: mic {:?} cam {:?} end {}", t.elapsed().as_millis(), now.mic, now.cam, now.end);
         while let Some(Some(m)) = wait(1500) { println!("then mic {:?} cam {:?} end {}", m.mic, m.cam, m.end); now = m; }
         for d in [Do::Mic, Do::Cam] { let mut ms = vec![]; for _ in 0..times { let of = |m: &Meet| if d == Do::Mic { m.mic } else { m.cam }; let was = of(&now); let t = Instant::now(); tell(d); while of(&now) == was && t.elapsed().as_secs() < 3 { if let Some(Some(m)) = wait(200) { now = m; } } ms.push(if of(&now) != was { t.elapsed().as_millis() as i64 } else { -1 }); std::thread::sleep(Duration::from_millis(300)); } println!("{d:?}: {ms:?} ms"); }
         let t = Instant::now(); while t.elapsed().as_secs() < secs { if let Some(m) = wait(300) { println!("{:.1} s: {:?}", t.elapsed().as_secs_f32(), m.map(|m| (m.mic, m.cam, m.end))); } } if n.contains("open") { let t = Instant::now(); tell(Do::Open); loop { if let Some(Some(m)) = wait(300) { if m.end { println!("its tab is in front again after {} ms", t.elapsed().as_millis()); break; } } assert!(t.elapsed().as_secs() < 5, "the tab did not come back"); } }

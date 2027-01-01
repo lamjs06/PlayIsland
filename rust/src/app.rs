@@ -643,10 +643,10 @@ impl App {
     /// microphone use by Discord or WhatsApp = a running call
     fn call_state(&mut self, app: Option<String>) {
         let now = self.m.now; match (&mut self.m.call, app) {
-            (Some(c), Some(_)) if c.phase != Phase::Active => { c.phase = Phase::Active; c.since = now; self.opened = None; log("call: active"); }
+            (Some(c), Some(a)) if c.phase != Phase::Active && c.app.contains(&a) => { c.phase = Phase::Active; c.since = now; self.opened = None; log("call: active"); }
             // its own page tells how long a Meet call runs: a muted microphone is no end
             (Some(c), None) if c.phase == Phase::Active && c.app != crate::meet::APP => { c.phase = Phase::Ended; c.since = now; self.opened = None; log("call: ended"); }
-            (None, Some(a)) => { log("call: active"); if a == "Discord" { crate::discord::start(); } let who = format!("{a} call"); self.m.call = Some(Call { who, app: a, phase: Phase::Active, since: now, muted: false, can_mute: false, can_end: false, can_answer: false, can_cam: false, cam_on: false, quiet: false }); } _ => {}
+            (c, Some(a)) if c.as_ref().map_or(true, |c| c.phase == Phase::Ended) => { log("call: active"); if a == "Discord" { crate::discord::start(); } let who = format!("{a} call"); self.m.call = Some(Call { who, app: a, phase: Phase::Active, since: now, muted: false, can_mute: false, can_end: false, can_answer: false, can_cam: false, cam_on: false, quiet: false }); } _ => {}
         }
     }
     fn power(&mut self, g: GUID, v: u32) {

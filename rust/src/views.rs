@@ -137,7 +137,7 @@ impl View {
             View::Tray => (if m.tray.is_empty() || m.drag { 9.4 } else { 16.4 }, if m.tray.is_empty() || m.drag { 4.4 } else { 5.7 }, 1.2),
             View::Buds | View::Power => (crate::tools::home_size(&m.x.home).0.clamp(9.4, 16.2), 4.95, 1.2),
             View::Lyrics => (9.4, 5.0, 1.2), View::Agents => (11.4, 5.2, 1.25), View::Calendar => (14.5, 8.1, 1.4),
-            View::CallCard => (7.85 + 1.65 * m.the_call().map_or(1, |c| call_buttons(c).len()) as f32, 2.4, 1.2), View::Lock => (match m.on_lock() { None => 1.95, Some(View::Call) => 1.5 + em(tr("Incoming call"), 0.42), Some(View::Timer) => (1.5 + em(&if m.timer_done.is_some() { tr("Done").to_string() } else { mmss(m.timer_left().unwrap_or(0.0).ceil()) }, 0.42)).max(PAIR), _ => PAIR }, 1.0, 0.5), View::Enroll => (11.85, 14.2, 1.55), View::Keys => (9.45, 2.4, 1.05),
+            View::CallCard => (7.85 + 1.65 * m.the_call().map_or(1, |c| call_buttons(c).len()) as f32, 2.4, 1.2), View::Lock => (match m.on_lock() { Some(View::Call) => 1.5 + em(tr("Incoming call"), 0.42), Some(View::Timer) => (1.5 + em(&if m.timer_done.is_some() { tr("Done").to_string() } else { mmss(m.timer_left().unwrap_or(0.0).ceil()) }, 0.42)).max(PAIR), _ => PAIR }, 1.0, 0.5), View::Enroll => (11.85, 14.2, 1.55), View::Keys => (9.45, 2.4, 1.05),
             View::Quick => crate::quick::note_size(m, &m.x.quick.s), View::Ask => crate::quick::note_size(m, &m.x.ask.q.s), View::Think => crate::ask::THINK, View::Answer => (if m.notch { crate::island::NOTCH } else if dot { 3.05 } else { 1.95 }, 1.0, 0.5), View::Orb => crate::orb::SIZE, View::Memo => (8.1, 2.36, 1.18), View::Row => crate::quick::size(m), View::Need => m.need_size(), View::Due => m.due_size(), View::Hung | View::Pause | View::Offer => (9.45, 3.4, 1.05), View::Remind => m.remind_size(), View::Qr => (6.2, 6.2, 1.2), _ => (9.4, 4.95, 1.2), // the tools have their own sizes
         }
     }
@@ -163,10 +163,11 @@ pub fn glyph(p: &Pen, k: Act, x: f32, y: f32, s: f32, playing: bool, c: C) {
     }
 }
 /// the bars of the waveform: steady when paused
-pub fn wave(p: &Pen, x: f32, y: f32, u: f32, n: usize, m: &Model, big: bool) {
+pub fn wave(p: &Pen, x: f32, y: f32, u: f32, n: usize, m: &Model, big: bool) { wave_at(p, x, y, u, n, m, big, m.now) }
+fn wave_at(p: &Pen, x: f32, y: f32, u: f32, n: usize, m: &Model, big: bool, t: f64) {
     let on = m.media.as_ref().map_or(false, |k| k.playing); let (w, gap) = (u * 0.055, u * 0.075);
     for i in 0..n {
-        let f = 1.9 + (i as f64 * 1.7).sin().abs() * 1.6; let a = ((m.now * f + i as f64 * 0.9).sin() * 0.5 + 0.5) as f32;
+        let f = 1.9 + (i as f64 * 1.7).sin().abs() * 1.6; let a = ((t * f + i as f64 * 0.9).sin() * 0.5 + 0.5) as f32;
         let h = if on { u * (0.1 + a * if big { 0.26 } else { 0.32 }) } else { u * 0.09 };
         p.rr(r(x + i as f32 * (w + gap), y - h / 2.0, w, h), w / 2.0, m.accent);
     }
@@ -288,7 +289,7 @@ impl Ui<'_, '_> {
                 if m.vpn { p.icon(0xEA18, q.x + q.h / 2.0, cy, 0.3 * u, GREEN); }
             }
             View::Glance => self.glance(q),
-            View::Music => { self.song(q); if m.sings() { self.sung(q); } }
+            View::Music => { self.song(q, m.now); if m.sings() { self.sung(q); } }
             View::Agent => self.agent(q), View::Timer => self.timer(q), View::Prog => self.prog(q), View::Rec => self.rec(q),
             View::ProgX => self.prog_x(q), View::ProgDone => self.prog_done(q), View::ProgDoneX => self.prog_done_x(q), View::TimerX => self.timer_x(q), View::TimerSet => self.timer_set(q),
             View::Call => if let Some(c) = m.the_call() {
@@ -306,13 +307,14 @@ impl Ui<'_, '_> {
         }
     }
     /// the cover and the waveform
-    fn song(&self, q: R) { let (u, p, cy) = (self.u, self.p, q.cy()); let k = Self::pop(self.age); let z = 0.62 * u; let (x, w) = (q.x + q.h / 2.0, q.x + q.w - self.end(q) - 0.575 * u); p.scaled(k, x, cy, || self.cover(r(x - z / 2.0, cy - z / 2.0, z, z), 0.17)); wave(p, w, cy, u, 5, self.m, false); }
+    fn song(&self, q: R, t: f64) { let (u, p, cy) = (self.u, self.p, q.cy()); let k = Self::pop(self.age); let z = 0.62 * u; let (x, w) = (q.x + q.h / 2.0, q.x + q.w - self.end(q) - 0.575 * u); p.scaled(k, x, cy, || self.cover(r(x - z / 2.0, cy - z / 2.0, z, z), 0.17)); wave_at(p, w, cy, u, 5, self.m, false, t); }
     /// the pill of the lock screen while it waits. Everybody can see it, so it has no name, title or words of a song. The red dot was measured on the Mac
     pub(crate) fn on_lock(&mut self, v: View, q: R) {
         let (u, m, p) = (self.u, self.m, self.p); match v {
             View::Call => { p.icon(0xE717, q.x + q.h / 2.0, q.cy(), u * 0.5, GREEN); self.label(tr("Incoming call"), q.x + q.w - self.end(q), q.cy(), 0.42, GREEN); }
             View::Rec => { let c = RED.a(crate::anim::swing(m.now * 1000.0, 1.0, 0.75, 765.0) as f32); if m.voice { p.icon(0xE720, q.x + 0.57 * u, q.cy(), 0.46 * u, c) } else { p.dot(q.x + 0.57 * u, q.cy(), 0.165 * u, c) } }
-            View::Music => self.song(q), v => self.draw(v, q) }
+            // the page is drawn once a second while music plays, so the bars stand still instead of jumping
+            View::Music => self.song(q, 0.9), v => self.draw(v, q) }
     }
     /// cover with the flip of a song change: squeeze away, open blurred, sharpen
     /// The line that is sung now, between the cover and the waveform. The next one rises into its place within a third of a second. A line that does not fit rolls along with the singer

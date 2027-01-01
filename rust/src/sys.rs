@@ -243,17 +243,18 @@ mod in_use_now {
 } }
 
 // ---- toasts ----
-/// what WhatsApp and Discord call a call: English, Chinese (simplified, traditional) and Malay. In small letters
-const CALLS: &[&str] = &["voice call", "video call", "语音通话", "視訊通話", "视频通话", "語音通話", "視像通話", "panggilan suara", "panggilan video"];
-const RINGS: &[&str] = &["incoming", "is calling", "started a call", "来电", "來電", "正在呼叫", "邀请你", "panggilan masuk", "sedang memanggil"];
-/// looked for first: "tidak dijawab" (not answered) has "jawab" (answer) in it
-const MISSED: &[&str] = &["missed", "未接", "错过", "錯過", "terlepas", "tidak dijawab", "tidak berjawab"];
 const ACCEPT: &[&str] = &["accept", "answer", "接受", "接听", "接聽", "terima", "jawab"];
+/// is this whole line what WhatsApp or Discord writes for a call that rings: English, Chinese (simplified, traditional) or Malay? A message that only speaks of a call is none
+fn call_line(s: &str) -> bool {
+    let l = s.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase(); let n = ["incoming ", "group "].iter().fold(l.as_str(), |n, k| n.strip_prefix(k).unwrap_or(n)); let n = n.strip_suffix(" masuk").unwrap_or(n);
+    l == "incoming call" || ["voice call", "video call", "语音通话", "视频通话", "語音通話", "視訊通話", "視像通話", "来电", "來電", "语音来电", "视频来电", "語音來電", "視訊來電", "視像來電", "panggilan", "panggilan suara", "panggilan video"].contains(&n) && l != "panggilan"
+}
 /// is this toast a ringing call? returns the caller
 pub fn ringing(app: &str, t: &[String]) -> Option<String> {
-    let has = |s: &str, k: &[&str]| { let s = s.to_lowercase(); k.iter().any(|k| s.contains(k)) }; let all = t.join(" "); let is = app.contains("WhatsApp") || app.contains("Discord");
-    if !is || has(&all, MISSED) || !(has(&all, CALLS) || has(&all, RINGS)) { return None; }
-    t.iter().find(|s| !has(s, CALLS) && !has(s, RINGS) && !has(s, &["call"])).or(t.first()).cloned()
+    if !app.contains("WhatsApp") && !app.contains("Discord") { return None; } let who = t.first()?;
+    // Discord: "Ana is calling", with the name of the title
+    let says = |s: &String| s.strip_prefix(who.as_str()).is_some_and(|r| ["is calling", "is calling you", "started a call"].contains(&r.trim().trim_end_matches(['.', '!']).to_lowercase().as_str()));
+    if !t.iter().any(|s| call_line(s) || says(s)) { return None; } t.iter().find(|s| !call_line(s)).or(t.first()).cloned()
 }
 fn read_stream(l: &windows::Storage::Streams::RandomAccessStreamReference) -> Result<Vec<u8>> { let s = soon(l.OpenReadAsync())?; let n = s.Size()?.min(20 << 20) as u32; let r = windows::Storage::Streams::DataReader::CreateDataReader(&s)?; soon(r.LoadAsync(n))?; let mut v = vec![0u8; n as usize]; r.ReadBytes(&mut v)?; Ok(v) }
 /// the tick of the timer ruler. Six players, so fast ticks overlap instead of cutting each other off
@@ -482,7 +483,7 @@ pub struct Part { pub text: bool, pub name: String }
 /// the caller in the parts of WhatsApp's own call window: the line above "Voice call"
 pub fn caller(t: &[Part]) -> Option<String> {
     let is = |s: &Part, k: &[&str]| k.contains(&s.name.trim().to_lowercase().as_str()); if !t.iter().any(|s| is(s, ACCEPT)) { return None; }
-    let i = t.iter().position(|s| { let n = s.name.trim().to_lowercase(); let n = ["incoming ", "group "].iter().fold(n.as_str(), |n, k| n.strip_prefix(k).unwrap_or(n)); CALLS.contains(&n) || ["来电", "來電", "语音来电", "視訊來電", "视频来电", "語音來電", "panggilan masuk", "panggilan suara masuk", "panggilan video masuk"].contains(&n) })?;
+    let i = t.iter().position(|s| call_line(&s.name))?;
     Some(t[..i].iter().rev().find(|s| !s.name.trim().is_empty() && !is(s, &["whatsapp", "close", "minimize", "maximize", "关闭", "關閉", "最小化", "最大化", "tutup", "minimumkan", "maksimumkan"])).map_or("WhatsApp call".into(), |s| s.name.trim().to_string()))
 }
 /// the same without any words we know, for a window that has the shape of a call: the name is the first plain text, and the kind of call stands below it
@@ -640,7 +641,7 @@ mod tests {
     #[test] fn finds_the_caller_in_other_languages() {
         let t = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         for s in ["语音来电", "视频通话", "語音來電", "視訊通話", "Panggilan suara masuk", "Panggilan video"] { assert_eq!(ringing("WhatsApp", &t(&["Ana", s])), Some("Ana".into()), "{s}"); }
-        for s in ["未接语音通话", "未接來電", "错过的语音通话", "Panggilan suara terlepas", "Panggilan suara tidak dijawab", "你好", "Jawab saya"] { assert_eq!(ringing("WhatsApp", &t(&["Ana", s])), None, "{s}"); }
+        for s in ["未接语音通话", "未接來電", "错过的语音通话", "Panggilan suara terlepas", "Panggilan suara tidak dijawab", "你好", "Jawab saya", "我们晚点视频通话吧", "邀请你加入群组", "can we video call later?", "Boleh panggilan video nanti?", "my mom is calling", "Voice call ended"] { assert_eq!(ringing("WhatsApp", &t(&["Ana", s])), None, "{s}"); }
     }
     #[test] fn call_window_texts() { let t = |v: &[&str]| v.iter().map(|s| Part { text: true, name: s.to_string() }).collect::<Vec<_>>(); assert_eq!(caller(&t(&["WhatsApp", "Close", "Ana", "Voice call", "Accept"])), Some("Ana".into())); assert_eq!(caller(&t(&["WhatsApp", "Voice call", "Accept"])), Some("WhatsApp call".into())); assert_eq!(caller(&t(&["Ana", "Voice call", "End call"])), None); assert_eq!(caller(&t(&["Ana", "Accept"])), None); }
     /// reads a window made for the test, titled "island-call-test"
