@@ -15,12 +15,12 @@ static class FaceHelper {
     if (a.Length > 2 && a[2] == "setup") { Application.EnableVisualStyles(); Application.Run(new Setup()); return 0; }
     if (!FaceCam.Enrolled) { Console.WriteLine("state 9"); return 2; }
     var end = new ManualResetEvent(false); new Thread(() => { int c; while ((c = Console.In.Read()) >= 0) if (c == 'l') Console.WriteLine(FaceCam.LearnLast() ? "learned this look" : "nothing to learn"); end.Set(); }) { IsBackground = true }.Start();
-    FaceCam.Start(false); int last = -1;
+    FaceCam.Start(false); int last = -1; bool saw = false, away = false;
     while (!end.WaitOne(40)) {
-      int s = FaceCam.State; if (s != last) { last = s; Console.WriteLine("state " + s); Console.Out.Flush(); }
+      int s = FaceCam.State; if (!saw && FaceCam.Frames > 0) { saw = true; Console.WriteLine("state 10"); Console.Out.Flush(); } /* the camera gives pictures now */ if (!away && FaceCam.Away > 0) { away = true; Console.WriteLine("a face too far away or turned to the side, " + FaceCam.Away + " px"); Console.Out.Flush(); } if (s != last) { last = s; Console.WriteLine("state " + s); Console.Out.Flush(); }
       if (s == FaceCam.Failed) Console.WriteLine("camera: " + FaceCam.Error); if (s == FaceCam.Matched || s == FaceCam.Failed) break;
     }
-    FaceCam.Stop(); return 0;
+    if (FaceCam.State == FaceCam.Matched) Console.WriteLine("matched, " + FaceCam.FaceWidth + " px"); FaceCam.Stop(); return 0;
   }
   // Setup drawn by the island: records of one size on stdout. State, directions done, looked straight, 0, then 270 x 270 BGRA:
   // the middle of the camera picture, mirrored. It ends when it is saved, when it fails, or when stdin closes.

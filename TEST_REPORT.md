@@ -17,6 +17,8 @@
 | A chat message such as "can we video call later?" | Failed before: it counted as a ringing call, in English too. Passes now | `finds_the_caller_in_other_languages` | `call_line` in `sys.rs` |
 | WhatsApp calls in Chinese and Malay | Passed with sample texts only | `call_window_in_other_languages`, `finds_the_caller_in_other_languages` | `sys.rs` |
 | Padlock ball: Space twice, a song that ends, a call, a failed face, a password, all in the middle of a movement | Passed: no jump, right size at the end | `the_lock_waits_with_the_padlock_beside_it`, `padlock.png` | |
+| Face ID after Win + L: not while somebody is there, again after 10 s without mouse and keys | Passed with a made-up clock and mouse, without the camera | `the_tools_work_together` | |
+| Face turned to the side | The check gives 0.00 straight, 0.23 a little turned, 0.71 from the side, 0.00 with a tilted head; the limit is 0.45. Not tried with a real face | made-up points | `Turned` in `facecam.cs` |
 | A PC without a battery | Failed before by reading the code: it got a made-up full battery. Not seen on such a PC | `power` in `app.rs` | Fixed |
 | Broken settings file | Passed: put aside as `.bad`, the defaults count | island started with a broken `style.json` | |
 | Folder with Chinese letters and a space | Passed for the data folder | island started there, no error in its log | |

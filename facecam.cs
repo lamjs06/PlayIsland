@@ -14,7 +14,7 @@ using Windows.AI.MachineLearning;
 public static class FaceCam {
   // State: what the camera thread is doing; lock.ps1's Face-Poll / Enroll-Poll read it every 100 ms
   public const int Off = 0, Looking = 1, Comparing = 2, Matched = 3, NoMatch = 4, Saved = 5, Failed = 9;
-  public static volatile int State;
+  public static volatile int State, Away;   // Away: how wide a face was that was too far away or turned to the side
   public static volatile string Error = "";
   // LastDist / Threshold: 1 - cosine similarity (0 = identical, smaller = more alike), so the log reads the same way
   public static double LastDist = -1, Threshold = 1 - MATCH;
@@ -31,6 +31,9 @@ public static class FaceCam {
 
   // MATCH: SFace cosine similarity for "same person". OpenCV's published value is 0.363; a bit above it
   // keeps strangers out. LEARN: a look this close to the setup samples is clearly you and is kept.
+  const double NEAR = 56;
+  // how far the nose is from the middle between the eyes, sideways, as a share of their distance. 0 = straight, about 0.5 = the face shows its side
+  static double Turned(double[] d) { double ex = d[7] - d[5], ey = d[8] - d[6], l = ex * ex + ey * ey; if (l < 1) return 1; return Math.Abs(((d[9] - (d[5] + d[7]) / 2) * ex + (d[10] - (d[6] + d[8]) / 2) * ey) / l); }
   const double MATCH = 0.42, LEARN = 0.55, PW_LEARN = 0.30;
   const int FW = 480, FH = 270, DET = 640, EMB = 128;
   static Process ff; static Thread th; static volatile bool stop;
@@ -130,6 +133,9 @@ public static class FaceCam {
           if (Dirs == 15) { Save(samples, centre); State = Saved; break; }
           continue;
         }
+        // only somebody who sits in front of the PC and looks at it: a face of 56 px is about 0.9 m away with the usual camera, and turned away the nose leaves the middle of the eyes.
+        // This is no miss, so nothing is counted and the next good frame unlocks as fast as ever
+        if (face[2] < NEAR || Turned(face) > 0.45) { Away = Math.Max(1, FaceWidth); State = Looking; good = 0; continue; }
         faceFrames++; if (faceFrames == 1) { LastDesc = null; lastBest = -1; }
         double best = -1, bestBase = -1;
         for (int i = 0; i < refs.Count; i++) { double s = Cos(h, refs[i]); if (s > best) best = s; if (i < baseCount && s > bestBase) bestBase = s; }

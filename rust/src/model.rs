@@ -27,6 +27,10 @@ pub struct Prog { pub id: String, pub title: String, pub sub: String, pub t: Opt
     pub from: f32 }
 impl Prog { /// the ring runs to a new value in 450 ms
     pub fn shown(&self, now: f64) -> Option<f32> { use crate::anim::*; self.t.map(|t| atf((now - self.at) * 1000.0, &[(0.0, self.from as f64, E::Lin), (450.0, t as f64, E::Spring)]).clamp(0.0, 1.0)) } }
+/// how long the large card stays after a face matched and the lock waits for a key, in seconds; then a small tick for 3 s, then an open padlock
+pub const HOLD: f64 = 1.6;
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Pad { Shut, Tick, Open }
 /// what can run for longer than a message
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Live { Rec, Ai, Prog, Timer, Media, /// a lesson waits, until midnight
@@ -220,6 +224,8 @@ impl Model {
         let mut v: Vec<Live> = self.live.iter().filter(|l| l.1.is_none()).map(|l| l.0).collect(); let to = |v: &mut Vec<Live>, k: Live, end: bool| if let Some(i) = v.iter().position(|x| *x == k) { let k = v.remove(i); v.insert(if end { v.len() } else { 0 }, k); };
         to(&mut v, Live::Duo, true); if self.singing() && self.timer_done.is_none() { to(&mut v, Live::Media, false); } if let Some(p) = self.pinned { to(&mut v, p, false); } if self.sharing().is_some() { to(&mut v, Live::Prog, false); } v
     }
+    /// the padlock of the lock screen, when the large card of Face ID is not there
+    pub fn pad(&self) -> Option<Pad> { let t = self.now - self.scan.1; match self.scan.0 { Scan::Rest => Some(Pad::Shut), Scan::No if t > 0.95 => Some(Pad::Shut), Scan::Yes if t > HOLD + 3.0 => Some(Pad::Open), Scan::Yes if t > HOLD => Some(Pad::Tick), _ => None } }
     /// the pill of the lock screen while it waits: a ringing call, or what runs. Never an agent, a name or a title
     pub fn on_lock(&self) -> Option<crate::views::View> { use crate::views::View; if self.call.as_ref().is_some_and(|c| c.phase == Phase::Ringing) { return Some(View::Call); } self.order().into_iter().find_map(|k| match k { Live::Rec => Some(View::Rec), Live::Timer => Some(View::Timer), Live::Media => Some(View::Music), Live::Prog => Some(View::Prog), Live::Ai | Live::Duo => None }) }
     pub fn sharing(&self) -> Option<&Prog> { self.progs.iter().find(|p| p.id == "qs") }

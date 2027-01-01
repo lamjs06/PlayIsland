@@ -29,7 +29,9 @@ struct App { /// a code of BitChord is on the island; the song whose cover was l
     glass: Option<(crate::glass::Glass, f64)>, rect: RECT, moving: bool, last: Instant, dirty: bool,
     locked: bool, full: bool, leave: Option<f64>, down: Option<(f32, f32)>, /// how clear the bottom of an open page should be, and when to look again
     clear: f32, look_at: f64, trim: Option<f64>, wall_stamp: String, art: Option<Vec<u8>>, face: Option<(auth::Face, f64)>, opened: Option<View>,
-    meet: Option<crate::meet::Meet>, rec: Option<(std::process::Child, PathBuf, Option<String>)>, muted: Option<bool>, power0: (bool, bool), real: Option<u32>, low: u8, demo: Option<f64>, frames: Vec<f32>, quiet: Option<f64>, /// the mouse rests on a pill until then; last wheel step; next ring of the timer
+    /// the last time somebody touched the locked PC, and where the mouse was
+    touched: (f64, Option<(f32, f32)>), /// how often Face ID was asked to look
+    looks: u32, meet: Option<crate::meet::Meet>, rec: Option<(std::process::Child, PathBuf, Option<String>)>, muted: Option<bool>, power0: (bool, bool), real: Option<u32>, low: u8, demo: Option<f64>, frames: Vec<f32>, quiet: Option<f64>, /// the mouse rests on a pill until then; last wheel step; next ring of the timer
     rest: Option<f64>, /// check again then that the lock has the keyboard
     grab: Option<f64>, /// open the music app after the unlock; a song picked from the list: its title, presses of Next left, give up then
     then_music: bool, goal: Option<(String, usize, f64)>, ask: f64, wheel: f64, chime: f64, track: bool, paused_at: f64, miss: bool, /// a face was asked for to look at a request, not to open the PC
@@ -153,6 +155,12 @@ fn wheel_turns() {
     let mut l = -9.0; assert!(turn(-120, 0.0, &mut l) && !turn(-120, 0.1, &mut l) && turn(-120, 0.3, &mut l));
     let mut l = -9.0; let n = (0..100).filter(|i| turn(-20, *i as f64 * 0.01, &mut l)).count(); assert_eq!(n, 1); assert!(turn(-20, 1.3, &mut l));
 }
+/// how long the camera looks when nobody is there, and how long nobody touched the PC before Face ID looks by itself again, in seconds
+const NOBODY: f64 = 3.0;
+const AWAY: f64 = 10.0;
+/// you locked it yourself and are still there: Face ID must not open it again at once
+fn mouse() -> Option<(f32, f32)> { let mut p = POINT::default(); unsafe { GetCursorPos(&mut p) }.ok().map(|_| (p.x as f32, p.y as f32)) }
+fn by_hand(why: &str) -> bool { matches!(why, "Win+L" | "button" | "settings") }
 fn style_time() -> u64 { std::fs::metadata(data_dir().join("style.json")).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64) }
 /// the scale of the main screen now; GetDpiForSystem keeps the one from the start of the program
 fn dpi() -> f32 { unsafe { let (mut x, mut y) = (0, 0); if GetDpiForMonitor(MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY), MDT_EFFECTIVE_DPI, &mut x, &mut y).is_ok() && x > 0 { x as f32 } else { GetDpiForSystem() as f32 } } }
@@ -237,7 +245,7 @@ impl Bench { fn run(&mut self, a: &mut App) {
 }
 impl App {
     fn new(g: Gfx, rx: std::sync::mpsc::Receiver<Ev>, t0: Instant, style: serde_json::Value, geo: Geo, (vis, inp, lockw): (HWND, HWND, HWND), demo: Option<f64>) -> App {
-        App { meet: None, near: 0.0, film_at: 0.0, beside_at: 0.0, hold_at: None, drawn: (0.0, 0.0), voice: None, quick: None, pics: None, top_at: 0.0, tops: 0, lifted: None, pair: false, asked: String::new(), slow: vec![], keep: None, sending: None, look_on: false, hush: 0.0, held: None, spot: Default::default(), pick: 0, slow_until: 0.0, no_script: false, sent_at: None, g, rx, t0, m: Model::default(), i: Island::new(), l: Lock::new(), style, geo, vis, inp, lockw, blanks: vec![], isurf: None, see: None, see_at: 0.0, shot_at: 0.0, hit: RECT::default(), newer: None, blur: None, lsurf: None, engine: None, glass: None, rect: RECT::default(), moving: false, last: t0, dirty: true, locked: false, full: false, leave: None, down: None, clear: 0.0, look_at: 0.0, trim: Some(6.0), wall_stamp: String::new(), art: None, face: None, opened: None, rec: None, muted: sys::get_volume().map(|v| v.1), power0: (false, false), real: None, low: 0, demo, grab: None, then_music: false, goal: None, ask: 0.0, frames: vec![], quiet: None, paused_at: 0.0, rest: None, wheel: 0.0, chime: 0.0, track: false, miss: false, review: false, broken: std::env::var("PLAYISLAND_GLASS_BREAK").ok().and_then(|s| s.parse().ok()), relook: None, tuck: Tuck { up: Spring::at(0.0), under: false, out: 4.0, check: Some(0.0), peek: None, last: (View::Idle, String::new()) }, stat: std::env::var_os("PLAYISLAND_STATS").map(|_| ([0; 3], 0.0)), nonces: HashMap::new(), back: None, half: 0, look_s: 0.0, work: 0.0, rang: 0, joined: vec![], hello: None }
+        App { touched: (0.0, None), looks: 0, meet: None, near: 0.0, film_at: 0.0, beside_at: 0.0, hold_at: None, drawn: (0.0, 0.0), voice: None, quick: None, pics: None, top_at: 0.0, tops: 0, lifted: None, pair: false, asked: String::new(), slow: vec![], keep: None, sending: None, look_on: false, hush: 0.0, held: None, spot: Default::default(), pick: 0, slow_until: 0.0, no_script: false, sent_at: None, g, rx, t0, m: Model::default(), i: Island::new(), l: Lock::new(), style, geo, vis, inp, lockw, blanks: vec![], isurf: None, see: None, see_at: 0.0, shot_at: 0.0, hit: RECT::default(), newer: None, blur: None, lsurf: None, engine: None, glass: None, rect: RECT::default(), moving: false, last: t0, dirty: true, locked: false, full: false, leave: None, down: None, clear: 0.0, look_at: 0.0, trim: Some(6.0), wall_stamp: String::new(), art: None, face: None, opened: None, rec: None, muted: sys::get_volume().map(|v| v.1), power0: (false, false), real: None, low: 0, demo, grab: None, then_music: false, goal: None, ask: 0.0, frames: vec![], quiet: None, paused_at: 0.0, rest: None, wheel: 0.0, chime: 0.0, track: false, miss: false, review: false, broken: std::env::var("PLAYISLAND_GLASS_BREAK").ok().and_then(|s| s.parse().ok()), relook: None, tuck: Tuck { up: Spring::at(0.0), under: false, out: 4.0, check: Some(0.0), peek: None, last: (View::Idle, String::new()) }, stat: std::env::var_os("PLAYISLAND_STATS").map(|_| ([0; 3], 0.0)), nonces: HashMap::new(), back: None, half: 0, look_s: 0.0, work: 0.0, rang: 0, joined: vec![], hello: None }
     }
     fn on(&self, k: &str, d: bool) -> bool { if k == "glass" && PLAIN.load(Relaxed) { return false; } self.style["enabled"].as_bool().unwrap_or(true) && self.style[k].as_bool().unwrap_or(d) }
     fn clock(&mut self) { let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() }; self.m.clock = Clock { y: t.wYear as i32, mo: t.wMonth as u32, d: t.wDay as u32, h: t.wHour as u32, mi: t.wMinute as u32, s: t.wSecond as u32, wd: (t.wDayOfWeek as u32 + 6) % 7 }; self.m.unix = unix() as i64; }
@@ -322,7 +330,7 @@ impl App {
         // the mouse rests on a pill for a second: it opens
         if due(self.rest) { self.rest = None; if self.i.over && self.opened.is_none() { if let Some(k) = self.i.cur.live() { self.expand(k); } else if matches!(self.m.note.as_ref().map(|n| &n.n), Some(Note::Light(_))) { self.click_pill(); } else if matches!(self.m.note.as_ref().map(|n| &n.n), Some(Note::Toast(..))) { self.m.note = None; self.m.x.draft = Default::default(); self.m.x.sent = None; self.open(View::Msg); } } }
         if self.m.timer_done.is_some() && now >= self.chime { if self.m.timer_done.map_or(false, |t| now - t > 60.0) { self.act(Act::TimerStop, 0.0); } else { sound("timer-alert.wav"); self.chime = now + 2.4; } }
-        if due(self.face.as_ref().map(|f| f.1)) { self.face = None; self.l.close_big(now, true); if self.l.say == Say::Face { self.l.say = Say::Hint; self.dirty = true; } if self.locked && !self.l.unlocking { self.m.scan(Scan::Rest); } }
+        if due(self.face.as_ref().map(|f| f.1)) { if self.l.say == Say::Face { log("Face ID: nobody there"); } self.face = None; self.l.close_big(now, true); if self.l.say == Say::Face { self.l.say = Say::Hint; self.dirty = true; } if self.locked && !self.l.unlocking { self.m.scan(Scan::Rest); } }
         // what is thrown away has to be fetched again: never while the island is in use
         if due(self.trim) && !self.full && (self.opened.is_some() || self.i.over || self.moving) { self.trim = Some(now + 5.0); }
         if due(self.trim) { self.trim = None; unsafe { if let Ok(d) = self.g.d3d.cast::<windows::Win32::Graphics::Dxgi::IDXGIDevice3>() { d.Trim(); } let _ = windows::Win32::System::Threading::SetProcessWorkingSetSize(windows::Win32::System::Threading::GetCurrentProcess(), usize::MAX, usize::MAX); } }
@@ -620,7 +628,9 @@ impl App {
             },
             Ev::Ask(a) => if self.locked && !self.l.unlocking && self.on("agents", true) { log("Claude asks for a permission"); self.m.asks.push(a) } else { crate::agents::answer(a.id, None) },
             Ev::AskGone(id) => { self.m.asks.retain(|a| a.id != id); if self.m.asks.is_empty() { self.review = false; } }
-            Ev::Face(s) => match s { 1 => self.m.scan(Scan::Wait), 2 => self.m.scan(Scan::Seen), 3 => { log("Face ID: matched"); if (self.on("faceAuto", true) && !std::mem::take(&mut self.review)) || self.l.big.scanning() { self.start_unlock("face") } else { self.face = None; self.m.ready = true; self.l.pw.clear(); self.l.say = Say::Open; self.m.scan(Scan::Yes); self.moving = true; log("waiting for a key"); } } 4 => { self.m.scan(Scan::No); if let Some(f) = &mut self.face { f.1 = now + 60.0; } self.l.say = Say::FaceNo; self.miss = true; if let Big::In(_) = self.l.big { self.l.big = Big::Fail(now); self.moving = true; } } 9 => { self.face = None; self.m.scan(Scan::Rest); self.l.say = Say::Hint; self.l.close_big(now, true); } _ => {} },
+            Ev::Face(s) => match s { 1 => { if let (Scan::Seen, Some(f)) = (self.m.scan.0, &mut self.face) { f.1 = now + NOBODY; } self.m.scan(Scan::Wait) } 2 => { if let Some(f) = &mut self.face { f.1 = now + 6.0; } self.m.scan(Scan::Seen) }
+                // the camera gives its first picture: from now on somebody has to be there
+                10 => if let Some(f) = &mut self.face { f.1 = f.1.min(now + NOBODY) }, 3 => { log("Face ID: matched"); if (self.on("faceAuto", true) && !std::mem::take(&mut self.review)) || self.l.big.scanning() { self.start_unlock("face") } else { self.face = None; self.m.ready = true; self.l.pw.clear(); self.l.say = Say::Open; self.m.scan(Scan::Yes); self.moving = true; log("waiting for a key"); } } 4 => { self.m.scan(Scan::No); if let Some(f) = &mut self.face { f.1 = now + 60.0; } self.l.say = Say::FaceNo; self.miss = true; if let Big::In(_) = self.l.big { self.l.big = Big::Fail(now); self.moving = true; } } 9 => { self.face = None; self.m.scan(Scan::Rest); self.l.say = Say::Hint; self.l.close_big(now, true); } _ => {} },
             Ev::Password(n, ok) => { if !self.l.answered(n) { return log("password: a late answer was dropped"); } if self.locked && !self.l.unlocking { if ok { if std::mem::take(&mut self.miss) { if let Some((f, _)) = &mut self.face { f.learn(); } } self.start_unlock("password") } else { self.l.trouble = auth::trouble(); log(self.l.trouble.unwrap_or("wrong password")); self.l.wrong(self.m.now); } } } Ev::Quit => {}
         }
     }
@@ -724,7 +734,7 @@ impl App {
     fn lock(&mut self, why: &str) { unsafe {
         if why != "start" { self.demo = None; } // the timer of --lock-demo must never open a lock the user made
         // locked again (wake from sleep) while it stood open: closed, and Face ID starts over
-        if self.locked && !self.l.unlocking && std::mem::take(&mut self.m.ready) { self.l.say = Say::Hint; self.m.scan(Scan::Rest); self.moving = true; log(&format!("closed again ({why})")); return self.look(false); }
+        if self.locked && !self.l.unlocking && std::mem::take(&mut self.m.ready) { self.l.say = Say::Hint; self.m.scan(Scan::Rest); self.moving = true; log(&format!("closed again ({why})")); self.touched = (self.m.now, mouse()); return if !by_hand(why) { self.look(false) }; }
         if self.locked { if self.l.unlocking { self.end_lock() } else { return } } let t = Instant::now(); self.geo.mon.right = GetSystemMetrics(SM_CXSCREEN); self.geo.mon.bottom = GetSystemMetrics(SM_CYSCREEN); self.l.reset(); self.lock_images(); if self.art.is_some() { self.lock_art(); self.l.swap = Fade::at(1.0); self.l.old = None; }
         // locked in the middle of Face ID setup: setup ends first, and the scan waits until it let go of the camera
         if self.m.enroll.take().map_or(false, |e| e.end.is_none()) { log("Face ID setup: cancelled"); self.face = None; self.relook = Some(self.m.now + 2.0); self.place(); }
@@ -735,7 +745,7 @@ impl App {
         if self.glass.is_none() { self.make_glass(self.m.now - 1.0); } self.l.step(0.0, &self.m); self.draw_lock(); let _ = ShowWindow(self.lockw, SW_SHOW); self.show_island(false); self.cover_others();
         self.play_film();
         keybd_event(0x12, 0, KEYBD_EVENT_FLAGS(0), 0); keybd_event(0x12, 0, KEYEVENTF_KEYUP, 0); let _ = SetForegroundWindow(self.lockw); let _ = SetFocus(self.lockw); self.dirty = true; sys::release_win(); log(&format!("locked ({why}) in {} ms", t.elapsed().as_millis()));
-        self.l.face = auth::Face::enrolled(); self.then_music = false; self.goal = None; self.find_queue(); if self.relook.is_none() { self.look(false); } self.grab = Some(self.m.now + 0.2);
+        self.l.face = auth::Face::enrolled(); self.then_music = false; self.goal = None; self.find_queue(); self.touched = (self.m.now, mouse()); if self.relook.is_none() && !by_hand(why) { self.look(false); } self.grab = Some(self.m.now + 0.2);
     } }
     /// the lock window must have the keyboard, or no password can be typed: asks again until it has
     fn focus_lock(&mut self) { unsafe { if !self.locked || self.l.unlocking || (GetForegroundWindow() == self.lockw && GetFocus() == self.lockw) { return; } keybd_event(0x12, 0, KEYBD_EVENT_FLAGS(0), 0); keybd_event(0x12, 0, KEYEVENTF_KEYUP, 0); let _ = SetForegroundWindow(self.lockw); let _ = SetFocus(self.lockw); self.grab = Some(self.m.now + 0.4); } }
@@ -745,10 +755,16 @@ impl App {
     fn find_queue(&mut self) { if self.locked { if let Some(k) = &self.m.media { crate::queue::look(&k.app, &k.title); } } }
     /// brings the music app to the front, or starts it
     fn open_music(&self) { let Some(k) = &self.m.media else { return }; match sys::player_window(&k.app, &k.title) { Some(h) => unsafe { let h = HWND(h as _); let _ = ShowWindow(h, if IsIconic(h).as_bool() { SW_RESTORE } else { SW_SHOW }); let _ = SetForegroundWindow(h); } None => open(&format!("shell:AppsFolder\\{}", k.app)) } }
+    /// the mouse moved or a key was pressed on the lock screen. After a while without either somebody came back, and Face ID looks by itself. While you are still at the PC after Win + L it does not
+    fn back(&mut self, at: Option<(f32, f32)>) {
+        // Windows also reports a mouse that stands still
+        if at.is_some() && at == self.touched.1 { return; } let away = self.m.now - self.touched.0; self.touched = (self.m.now, at.or(self.touched.1));
+        if away >= AWAY && self.face.is_none() && !self.m.ready && !self.l.unlocking && self.relook.is_none() && self.l.say != Say::FaceNo { self.look(false); }
+    }
     /// matched, and the setting says to wait: the lock stands open until a key or a click
     fn open_ready(&mut self) -> bool { if self.m.ready { self.start_unlock("face"); } self.m.ready }
     /// starts Face ID, if there is a saved face. `asked` = by a click or Space, also when it does not start by itself
-    fn look(&mut self, asked: bool) { if auth::Face::enrolled() && (asked || self.on("faceId", true)) { if let Some(f) = auth::Face::start(&auth::camera(&self.style)) { self.face = Some((f, self.m.now + 12.0)); self.l.say = Say::Face; self.m.scan(Scan::Wait); } } }
+    fn look(&mut self, asked: bool) { self.looks += 1; if auth::Face::enrolled() && (asked || self.on("faceId", true)) { if let Some(f) = auth::Face::start(&auth::camera(&self.style)) { self.face = Some((f, self.m.now + 12.0)); self.l.say = Say::Face; self.m.scan(Scan::Wait); } } }
     /// other screens go black
     fn cover_others(&mut self) { unsafe {
         unsafe extern "system" fn each(m: HMONITOR, _: HDC, r: *mut RECT, l: LPARAM) -> BOOL { let mut i = MONITORINFO { cbSize: 40, ..Default::default() }; if GetMonitorInfoW(m, &mut i).as_bool() && i.dwFlags & 1 == 0 { (*(l.0 as *mut Vec<RECT>)).push(*r); } TRUE }
@@ -993,6 +1009,7 @@ impl App {
     fn lock_input(&mut self, msg: u32, w: WPARAM, l: LPARAM) {
         // the button went up somewhere we could not see
         let msg = if msg == WM_MOUSEMOVE && w.0 & 1 == 0 && self.l.grab.is_some() { WM_LBUTTONUP } else { msg };
+        match msg { WM_MOUSEMOVE => self.back(Some(lp(l))), WM_KEYDOWN | WM_MOUSEWHEEL => self.back(None), _ => {} }
         if msg == WM_LBUTTONUP { self.m.let_go(); } if self.l.unlocking { return; } if msg == WM_MOUSEMOVE && self.l.grab.is_none() { if let Some(p) = self.m.press.as_mut().filter(|p| p.up.is_none()) { p.to = lp(l); self.moving = true; } return; } self.dirty = true;
         match msg {
             WM_MOUSEWHEEL => { self.l.wheel((w.0 >> 16) as i16 as f64 / 120.0, self.m.now); self.moving = true; }
@@ -1222,6 +1239,10 @@ fn the_tools_work_together() { unsafe {
     { a.opened = None; a.m.offer = None; a.hold_at = Some(a.m.now + 0.5); a.deadlines(a.m.now); assert_eq!(a.opened, None); a.m.now += 0.6; a.deadlines(a.m.now); assert_eq!((a.opened, a.hold_at), (Some(View::Row), None)); a.opened = None;
         // the shape chosen in Settings counts at once, without a restart
         { let f = data_dir().join("style.json"); let keep = std::fs::read_to_string(&f).unwrap_or("{}".into()); let end = |a: &App| a.geo.top + a.geo.u; let pill = end(&a); let mut v: serde_json::Value = serde_json::from_str(&keep).unwrap(); v["shape"] = "notch".into(); std::fs::write(&f, v.to_string()).unwrap(); assert!(a.settings()); assert!(a.m.notch && a.geo.top == 0.0 && (end(&a) - pill).abs() <= 1.0, "{pill} {}", end(&a)); v["shape"] = "island".into(); std::fs::write(&f, v.to_string()).unwrap(); assert!(a.settings()); assert!(!a.m.notch && end(&a) == pill); std::fs::write(&f, keep).unwrap(); a.settings(); }
+        // Face ID after Win + L: not while you are still there, only when somebody comes back. `look` is asked for through the timer, no camera starts here
+        { a.locked = true; a.l.reset(); a.face = None; a.m.ready = false; let t = a.m.now; a.touched = (t, Some((5.0, 5.0))); let mut looked = |a: &mut App, s: f64, at| { a.m.now += s; let before = a.looks; a.back(at); a.looks != before };
+            assert!(!looked(&mut a, 3.0, Some((9.0, 9.0))) && !looked(&mut a, 9.0, None) && !looked(&mut a, 60.0, Some((9.0, 9.0))), "still there, or the mouse did not move"); assert!(looked(&mut a, 0.1, Some((12.0, 9.0)))); assert!(!looked(&mut a, 1.0, None)); assert!(looked(&mut a, 11.0, None)); a.l.say = Say::FaceNo; assert!(!looked(&mut a, 60.0, None), "a wrong face waits for a click");
+            assert!(by_hand("Win+L") && !by_hand("wake") && !by_hand("start") && !by_hand("face test")); a.locked = false; a.l.reset(); a.face = None; a.m.now = t; a.m.scan = (Scan::Rest, t, Scan::Rest, t); }
         // Google Meet: its page tells the state; a muted microphone and the microphone of nobody end nothing
         { let meet = |mic, cam, end| Ev::Meet(Some(crate::meet::Meet { who: "abc-defg-hij".into(), mic, cam, end })); let quiet = || Ev::Privacy { cam: false, mic: false, screen: false, place: false, call: None }; a.m.call = None; a.opened = None; a.event(meet(Some(true), Some(false), true)); let n = |a: &App| call_buttons(a.m.call.as_ref().unwrap()).iter().map(|b| (b.0, b.1)).collect::<Vec<_>>();
             assert_eq!(n(&a), [(Act::OpenCall, 0xE8A7), (Act::Mute, 0xE720), (Act::Camera, crate::signs::CAMOFF), (Act::Hang, 0xE711)]); a.event(quiet()); a.event(meet(Some(false), Some(true), true)); a.event(quiet()); let c = a.m.call.clone().unwrap(); assert!(c.phase == Phase::Active && c.muted && c.cam_on && c.who == "abc-defg-hij"); assert_eq!(n(&a)[1..3], [(Act::Mute, 0xF781), (Act::Camera, 0xE714)]);

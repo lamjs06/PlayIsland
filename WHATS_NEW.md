@@ -31,7 +31,9 @@ Not released yet. The island and the lock screen follow the real Mac more closel
 - **The camera and microphone dot stays in one place** right of the camera, whatever the island does.
 - Point at the island and it leans toward the pointer and takes it in. It comes out again when you leave.
 - One thing makes room for the next through the small island, and faster.
-- **Lock screen:** the padlock stands in a small ball beside the island, as the song does on the Mac. The pill shows what runs: a recording, a timer, music or a download, never a name, a title or a message. When Face ID looks for you, the ball flows into the pill. A ringing call shows there as "Incoming call", without the name. After your password the lock fades in 0.2 seconds.
+- **Lock screen:** the island shows a padlock. While something runs, the padlock moves into a small ball beside it, and the pill shows what runs: a recording, a timer, music or a download, never a name, a title or a message. When Face ID looks for you, the ball flows into the pill.
+- **Calmer Face ID:** after Win + L it waits until you have been away and come back, so it does not open again at once. It stops after 3 seconds when nobody is there, and a face far away or turned to the side does not open the lock. A click on the island or Space still starts it at any time.
+- A ringing call shows on the lock screen as "Incoming call", without the name. After your password the lock fades in 0.2 seconds.
 - **Signs at the top right of the lock screen,** as large as in the menu bar: a recording of the screen, the input language, the battery and the Wi-Fi. Each one shows only while it is true.
 - The small facts at rest (date, weather) are off until you turn them on in Settings, Activities, Music and messages.
 
@@ -59,7 +61,8 @@ Not released yet. The island and the lock screen follow the real Mac more closel
 - 锁屏的音乐卡片显示正在唱的歌词。
 
 ## 变化
-- **锁屏：** 小锁现在在灵动岛旁边的小球里。灵动岛显示正在进行的事：录屏、计时器、音乐或下载，不显示姓名、标题或消息。面容 ID 找你时，小球流入灵动岛。来电只显示“来电”，没有姓名。
+- **锁屏：** 灵动岛里有一把小锁。有活动时，小锁移到旁边的小球里，灵动岛显示正在进行的事：录屏、计时器、音乐或下载，不显示姓名、标题或消息。面容 ID 找你时，小球流入灵动岛。来电只显示“来电”，没有姓名。
+- **更安静的面容 ID：** 按 Win + L 后，要等你离开再回来才会扫描，不会马上又解锁。没有人时 3 秒后停止。太远或侧着的脸不会解锁。点击灵动岛或按空格键可以随时开始。
 - **锁屏右上角的图标**和菜单栏一样大： 正在录屏、输入法、电池和 Wi-Fi，只显示真实状态。
 - 短消息更短，只有一个图标和一个词。
 - 摄像头和麦克风的圆点固定在同一个位置。

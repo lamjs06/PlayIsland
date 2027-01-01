@@ -174,7 +174,7 @@ impl Ui<'_, '_> {
         let open = matches!(st, Scan::Yes | Scan::Open); let d = 400.0; let gone = if st == Scan::Open { atf(t, &[(0.0, 1.0, Lin), (150.0, 0.0, Out)]) } else { 1.0 };
         // at rest the island is empty, as on the Mac: the lock comes with the Face ID card and goes with it
         let come = || if was == Scan::Rest { atf(t, &[(60.0, 0.0, Lin), (240.0, 1.0, Out)]) } else { 1.0 }; let since = if st == Scan::Open { (m.now - was_at) * 1000.0 } else { t };
-        let a = gone * match st { Scan::Rest => if was == Scan::Rest { 0.0 } else { atf(t, &[(0.0, 1.0, Lin), (160.0, 0.0, Out)]) }, Scan::No => come() * atf(t, &[(950.0, 1.0, Lin), (1150.0, 0.0, Out)]), Scan::Yes => come() * atf(t, &[(4000.0, 1.0, Lin), (4150.0, 0.0, Out)]), Scan::Open => if since > 4000.0 { 0.0 } else { 1.0 }, _ => come() };
+        let a = gone * match st { Scan::Rest => if was == Scan::Rest { 0.0 } else { atf(t, &[(0.0, 1.0, Lin), (160.0, 0.0, Out)]) }, Scan::No => come() * atf(t, &[(950.0, 1.0, Lin), (1150.0, 0.0, Out)]), Scan::Yes => come() * atf(t, &[(HOLD * 1000.0, 1.0, Lin), (HOLD * 1000.0 + 150.0, 0.0, Out)]), Scan::Open => if since > HOLD * 1000.0 { 0.0 } else { 1.0 }, _ => come() };
         let (k, sx, sy) = if open { (atf(since, &[(0.0, 1.0, Lin), (110.0 + d, 0.88, Out), (450.0 + d, 1.0, Pop)]), atf(since, &[(170.0 + d, 0.0, Lin), (470.0 + d, 4.6, Pop)]), atf(since, &[(120.0 + d, 0.0, Lin), (220.0 + d, -3.0, Out), (480.0 + d, -1.6, Spring)])) } else { (1.0, 0.0, 0.0) };
         let c = WHITE.a(0.95 * a); let g = 0.55 * u / 24.0 * k; let (ox, oy) = (q.x + q.h / 2.0 - 12.0 * g, cy - 12.75 * g); let v = |x: f32, y: f32| (ox + x * g, oy + y * g);
         let mut s = vec![v(7.5 + sx, 11.0 + sy)]; s.extend((0..=16).map(|i| { let a = std::f32::consts::PI * i as f32 / 16.0; v(12.0 + sx - 4.5 * a.cos(), 7.5 + sy - 4.5 * a.sin()) })); s.push(v(16.5 + sx, 11.0 + sy));
@@ -200,18 +200,18 @@ impl Ui<'_, '_> {
         };
         let done = |a: f32, k: f32, ring: f32, tick: f32| { if a <= 0.0 { return; } let c = TEXT_GREEN.a(a); p.scaled(k, bx, by, || { p.arc(bx, by, 9.0 * g, 0.0, ring, 1.7 * g, c); if tick > 0.0 {
             let pts = [(7.5f32, 12.5f32), (10.8, 15.8), (16.8, 9.0)]; let mut left = 13.8 * tick; let mut s = vec![v(pts[0].0, pts[0].1)]; for w in pts.windows(2) { let l = (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1); let k = (left / l).min(1.0); s.push(v(w[0].0 + (w[1].0 - w[0].0) * k, w[0].1 + (w[1].1 - w[0].1) * k)); left -= l; if left <= 0.0 { break; } } p.path(&s, false, Some(1.8 * g), c); } }) };
-        let seen = |t: f64| (atf(t, &[(100.0, 0.0, Lin), (300.0, 1.0, Out)]), atf(t, &[(100.0, 0.6, Lin), (560.0, 1.0, Spring)])); let age = (m.now - was_at) * 1000.0; let before = if was == Scan::Seen { seen(age).0 } else { 0.0 };
+        let seen = |t: f64| (atf(t, &[(100.0, 0.0, Lin), (300.0, 1.0, Out)]), atf(t, &[(100.0, 0.6, Lin), (560.0, 1.0, Spring)])); let age = (m.now - was_at) * 1000.0; let before = match was { Scan::Seen => 1.0, Scan::Wait => seen(age).0, _ => 0.0 }; let turn = m.now * 1000.0; // the rings go on from the search to the face without a break
         match st {
-            Scan::Seen => { let (a, k) = seen(t); ball(a, k, 0.0, t, true) }
-            Scan::Rest | Scan::Wait => ball(before * atf(t, &[(0.0, 1.0, Lin), (240.0, 0.0, Out)]), atf(t, &[(0.0, 1.0, Lin), (400.0, 0.4, Out)]), 0.0, age, true),
+            Scan::Wait | Scan::Seen => { let (a, k) = if matches!(was, Scan::Wait | Scan::Seen) { let (a, k) = seen(age); (a.max(before), k.max(before)) } else { seen(t) }; ball(a, k, 0.0, turn, true) }
+            Scan::Rest => ball(before * atf(t, &[(0.0, 1.0, Lin), (240.0, 0.0, Out)]), atf(t, &[(0.0, 1.0, Lin), (400.0, 0.4, Out)]), 0.0, turn, true),
             Scan::No => {
-                ball(before * atf(t, &[(0.0, 1.0, Lin), (150.0, 0.0, Out)]), 1.0, 0.0, age, true); let a = atf(t, &[(0.0, 0.0, Lin), (150.0, 1.0, Out), (950.0, 1.0, Lin), (1190.0, 0.0, Out)]); let k = atf(t, &[(0.0, 0.8, Lin), (400.0, 1.0, Spring), (950.0, 1.0, Lin), (1350.0, 0.5, Out)]);
+                ball(before * atf(t, &[(0.0, 1.0, Lin), (150.0, 0.0, Out)]), 1.0, 0.0, turn, true); let a = atf(t, &[(0.0, 0.0, Lin), (150.0, 1.0, Out), (950.0, 1.0, Lin), (1190.0, 0.0, Out)]); let k = atf(t, &[(0.0, 0.8, Lin), (400.0, 1.0, Spring), (950.0, 1.0, Lin), (1350.0, 0.5, Out)]);
                 mark(a, k, atf(t, &[(0.0, 0.0, Lin), (180.0, 1.0, Out)]), GREY.mix(C::rgb(0xAEAEB2), (t / 150.0).clamp(0.0, 1.0) as f32), atf(t, &[(150.0, 0.0, Lin), (260.0, -2.4, Out), (410.0, 2.4, Soft), (560.0, -1.7, Soft), (700.0, 1.0, Soft), (840.0, 0.0, Spring)]));
             }
             Scan::Yes | Scan::Open => {
-                // the tick stays 4 s, or until the lock opens
-                if st == Scan::Yes { ball(before.max(if was == Scan::Seen { atf(t, &[(0.0, 0.0, Lin), (180.0, 1.0, Lin)]) } else { 0.0 }) * atf(t, &[(180.0, 1.0, Lin), (300.0, 0.0, Out)]), 1.0, atf(t, &[(0.0, 0.0, Lin), (200.0, 1.0, Spring)]), age, t < 1.0); }
-                let t = since; done(gone * atf(t, &[(170.0, 0.0, Lin), (230.0, 1.0, Lin), (4000.0, 1.0, Lin), (4150.0, 0.0, Out)]), atf(t, &[(170.0, 0.9, Lin), (550.0, 1.0, Spring)]), atf(t, &[(170.0, 0.0, Lin), (410.0, 1.0, Out)]), atf(t, &[(370.0, 0.0, Lin), (570.0, 1.0, Out)]));
+                // the tick stays for HOLD, or until the lock opens
+                if st == Scan::Yes { ball(before.max(if before == 0.0 { atf(t, &[(0.0, 0.0, Lin), (180.0, 1.0, Lin)]) } else { 0.0 }) * atf(t, &[(180.0, 1.0, Lin), (300.0, 0.0, Out)]), 1.0, atf(t, &[(0.0, 0.0, Lin), (200.0, 1.0, Spring)]), turn, t < 1.0); }
+                let t = since; done(gone * atf(t, &[(170.0, 0.0, Lin), (230.0, 1.0, Lin), (HOLD * 1000.0, 1.0, Lin), (HOLD * 1000.0 + 150.0, 0.0, Out)]), atf(t, &[(170.0, 0.9, Lin), (550.0, 1.0, Spring)]), atf(t, &[(170.0, 0.0, Lin), (410.0, 1.0, Out)]), atf(t, &[(370.0, 0.0, Lin), (570.0, 1.0, Out)]));
             }
         }
     }

@@ -12,8 +12,8 @@ const REACH: f64 = GAP * 0.98;
 /// the room for all the balls of one side
 pub const SIDE: f32 = (3.0 * (GAP + BALL)) as f32;
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Dot { Live(Live), Toast, /// the padlock on the lock screen, and whether it is open
-    Lock(bool) }
+pub enum Dot { Live(Live), Toast, /// the padlock on the lock screen
+    Lock(Pad) }
 /// the left ball: springs, so it can turn round at any moment
 #[derive(Default)]
 struct Liquid { what: Option<Live>, on: bool, x: f64, v: f64, s: f64, sv: f64, w: f64, wv: f64, neck: bool, hide: bool, clear: f64 }
@@ -84,7 +84,7 @@ impl Balls {
         let _ = e; if self.bump > 0.0 { self.bump += dt * 1000.0; if self.bump > 900.0 { self.bump = 0.0; } on = true; } on
     }
     /// the padlock beside the pill of the lock screen. `want`: it stands there, open or closed. `end`: the right end of the pill. Going, it stays where it is and the growing pill takes it in
-    pub fn padlock(&mut self, dt: f64, want: Option<bool>, end: f64) -> bool {
+    pub fn padlock(&mut self, dt: f64, want: Option<Pad>, end: f64) -> bool {
         if want.is_some() { if self.lock.what.is_some() && !self.lock.out { for k in &mut self.lock.x { k.1 += self.end - end; } } self.end = end; } else if self.lock.what.is_none() { return false; }
         self.lock.step(dt, 0.0, LOCK_GAP + BALL / 2.0, want.map(Dot::Lock), 4)
     }
@@ -131,9 +131,11 @@ fn ball(p: &Pen, m: &Model, d: Dot, x: f32, y: f32, u: f32, s: (f32, f32), a: f3
         Dot::Live(Live::Timer) => p.icon(0xE916, x, y, 0.5 * u * k, ORANGE.a(a)),
         Dot::Live(Live::Prog) => if let Some(g) = m.prog() { crate::live::ring(p, x, y, 0.56 * u * k, g.shown(m.now), C::rgb(0x34C759).a(a), m.now) },
         Dot::Toast => { let z = 0.62 * u * k; crate::notes::tile(p, m, &m.toast_app, r(x - z / 2.0, y - z / 2.0, z, z), 0.24, a) }
-        Dot::Lock(open) => p.icon(if open { 0xE785 } else { 0xE72E }, x, y, PICTURE * u * k, WHITE.a(a))
+        Dot::Lock(s) => pad(p, s, x, y, PICTURE * u * k, a)
     }
 }
+/// the padlock, a green tick, or the open padlock
+pub fn pad(p: &Pen, s: Pad, x: f32, y: f32, px: f32, a: f32) { match s { Pad::Shut => p.icon(0xE72E, x, y, px, WHITE.a(a)), Pad::Open => p.icon(0xE785, x, y, px, WHITE.a(a)), Pad::Tick => p.icon(0xE73E, x, y, px, GREEN.a(a)) } }
 /// the recording dot: full, down to 35 % and back
 pub fn pulse(now: f64) -> f32 { anim::swing(now * 1000.0, 1.0, 0.35, 700.0) as f32 }
 /// the monster of Claude Code, `s` wide. While it works it walks: one leg of each pair is up, then the other
@@ -159,8 +161,8 @@ mod tests {
     /// the numbers of the recording, and every way to interrupt it: nothing jumps, and it ends in the same place
     #[test] fn the_padlock_stands_beside_the_pill_and_never_jumps() {
         let mut b = Balls::default(); let mut last = None::<f64>; let mut go = |b: &mut Balls, want, end: f64, s: f64| { for _ in 0..(s * 144.0) as i32 { b.padlock(1.0 / 144.0, want, end); let x = b.lock.what.map(|_| b.end + b.lock.pos()); if let (Some(a), Some(x)) = (last, x) { assert!((a - x).abs() < 0.12, "from {a} to {x}"); } last = x; } };
-        go(&mut b, Some(false), 0.975, 2.0); assert!((b.end + b.lock.pos() - BALL / 2.0 - 0.975 - 0.24).abs() < 1e-6); assert!((b.reach().1 as f64 - 2.215).abs() < 1e-6);
-        go(&mut b, None, 2.585, 0.15); go(&mut b, Some(false), 2.3, 0.1); go(&mut b, None, 2.5, 0.1); go(&mut b, Some(true), 2.45, 2.0); assert_eq!(b.lock.what, Some(Dot::Lock(true))); assert!((b.lock.pos() - 0.74).abs() < 1e-6);
+        go(&mut b, Some(Pad::Shut), 0.975, 2.0); assert!((b.end + b.lock.pos() - BALL / 2.0 - 0.975 - 0.24).abs() < 1e-6); assert!((b.reach().1 as f64 - 2.215).abs() < 1e-6);
+        go(&mut b, None, 2.585, 0.15); go(&mut b, Some(Pad::Shut), 2.3, 0.1); go(&mut b, None, 2.5, 0.1); go(&mut b, Some(Pad::Open), 2.45, 2.0); assert_eq!(b.lock.what, Some(Dot::Lock(Pad::Open))); assert!((b.lock.pos() - 0.74).abs() < 1e-6);
         go(&mut b, None, 2.585, 1.0); assert!(b.lock.what.is_none() && !b.padlock(0.01, None, 2.585)); assert_eq!(b.reach().1, 0.0);
     }
     #[test] fn recording_and_a_third_one_stand_on_the_right_without_touching() {
