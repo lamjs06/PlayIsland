@@ -255,11 +255,17 @@ mod in_use_now {
 } }
 
 // ---- toasts ----
+/// what WhatsApp and Discord call a call: English, Chinese (simplified, traditional) and Malay. In small letters
+const CALLS: &[&str] = &["voice call", "video call", "语音通话", "視訊通話", "视频通话", "語音通話", "視像通話", "panggilan suara", "panggilan video"];
+const RINGS: &[&str] = &["incoming", "is calling", "started a call", "来电", "來電", "正在呼叫", "邀请你", "panggilan masuk", "sedang memanggil"];
+/// looked for first: "tidak dijawab" (not answered) has "jawab" (answer) in it
+const MISSED: &[&str] = &["missed", "未接", "错过", "錯過", "terlepas", "tidak dijawab", "tidak berjawab"];
+const ACCEPT: &[&str] = &["accept", "answer", "接受", "接听", "接聽", "terima", "jawab"];
 /// is this toast a ringing call? returns the caller
 pub fn ringing(app: &str, t: &[String]) -> Option<String> {
-    let all = t.join(" ").to_lowercase(); let is = app.contains("WhatsApp") || app.contains("Discord");
-    if !is || all.contains("missed") || !["incoming", "is calling", "voice call", "video call", "started a call"].iter().any(|k| all.contains(k)) { return None; }
-    t.iter().find(|s| !s.to_lowercase().contains("call")).or(t.first()).cloned()
+    let has = |s: &str, k: &[&str]| { let s = s.to_lowercase(); k.iter().any(|k| s.contains(k)) }; let all = t.join(" "); let is = app.contains("WhatsApp") || app.contains("Discord");
+    if !is || has(&all, MISSED) || !(has(&all, CALLS) || has(&all, RINGS)) { return None; }
+    t.iter().find(|s| !has(s, CALLS) && !has(s, RINGS) && !has(s, &["call"])).or(t.first()).cloned()
 }
 fn read_stream(l: &windows::Storage::Streams::RandomAccessStreamReference) -> Result<Vec<u8>> { let s = soon(l.OpenReadAsync())?; let n = s.Size()?.min(20 << 20) as u32; let r = windows::Storage::Streams::DataReader::CreateDataReader(&s)?; soon(r.LoadAsync(n))?; let mut v = vec![0u8; n as usize]; r.ReadBytes(&mut v)?; Ok(v) }
 /// the tick of the timer ruler. Six players, so fast ticks overlap instead of cutting each other off
@@ -483,15 +489,20 @@ pub fn quick_share() {
 }
 fn percent(t: &str) -> Option<f32> { let i = t.find('%')?; let d: String = t[..i].trim_end().chars().rev().take_while(|c| c.is_ascii_digit()).collect(); let v: f32 = d.chars().rev().collect::<String>().parse().ok()?; (v <= 100.0).then_some(v / 100.0) }
 fn title(h: HWND) -> (String, String) { let (mut a, mut b) = ([0u16; 256], [0u16; 128]); unsafe { let n = GetWindowTextW(h, &mut a); let m = GetClassNameW(h, &mut b); (String::from_utf16_lossy(&a[..n as usize]), String::from_utf16_lossy(&b[..m as usize])) } }
-/// the caller in the texts of WhatsApp's own call window: the line above "Voice call"
-pub fn caller(t: &[String]) -> Option<String> {
-    let is = |s: &String, k: &[&str]| k.contains(&s.trim().to_lowercase().as_str()); if !t.iter().any(|s| is(s, &["accept", "answer"])) { return None; }
-    let i = t.iter().position(|s| is(s, &["voice call", "video call", "incoming voice call", "incoming video call", "group voice call", "group video call"]))?;
-    Some(t[..i].iter().rev().find(|s| !s.trim().is_empty() && !is(s, &["whatsapp", "close", "minimize", "maximize"])).map_or("WhatsApp call".into(), |s| s.trim().to_string()))
+/// a part of a window as a screen reader sees it: plain text or something else, and its words
+pub struct Part { pub text: bool, pub name: String }
+/// the caller in the parts of WhatsApp's own call window: the line above "Voice call"
+pub fn caller(t: &[Part]) -> Option<String> {
+    let is = |s: &Part, k: &[&str]| k.contains(&s.name.trim().to_lowercase().as_str()); if !t.iter().any(|s| is(s, ACCEPT)) { return None; }
+    let i = t.iter().position(|s| { let n = s.name.trim().to_lowercase(); let n = ["incoming ", "group "].iter().fold(n.as_str(), |n, k| n.strip_prefix(k).unwrap_or(n)); CALLS.contains(&n) || ["来电", "來電", "语音来电", "視訊來電", "视频来电", "語音來電", "panggilan masuk", "panggilan suara masuk", "panggilan video masuk"].contains(&n) })?;
+    Some(t[..i].iter().rev().find(|s| !s.name.trim().is_empty() && !is(s, &["whatsapp", "close", "minimize", "maximize", "关闭", "關閉", "最小化", "最大化", "tutup", "minimumkan", "maksimumkan"])).map_or("WhatsApp call".into(), |s| s.name.trim().to_string()))
 }
-/// every text a window tells a screen reader
-unsafe fn texts(h: HWND) -> Vec<String> {
-    let f = || -> Result<Vec<String>> { let a: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_ALL)?; let v = a.ElementFromHandle(h)?.FindAll(TreeScope_Descendants, &a.CreateTrueCondition()?)?; Ok((0..v.Length()?.min(300)).filter_map(|i| v.GetElement(i).ok()?.CurrentName().ok()).map(|s| s.to_string()).filter(|s| !s.is_empty()).collect()) }; f().unwrap_or_default()
+/// the same without any words we know, for a window that has the shape of a call: the name is the first plain text, and the kind of call stands below it
+pub fn caller_by_place(t: &[Part]) -> Option<String> { let v: Vec<&str> = t.iter().filter(|p| p.text).map(|p| p.name.trim()).filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("whatsapp")).collect(); (v.len() >= 2).then(|| v[0].to_string()) }
+/// every part of a window that has words, and for the log what kinds of parts there are, without the words
+unsafe fn parts(h: HWND) -> (Vec<Part>, String) {
+    let f = || -> Result<(Vec<Part>, String)> { let a: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_ALL)?; let v = a.ElementFromHandle(h)?.FindAll(TreeScope_Descendants, &a.CreateTrueCondition()?)?; let mut kinds = vec![];
+        let p = (0..v.Length()?.min(300)).filter_map(|i| { let e = v.GetElement(i).ok()?; let k = e.CurrentControlType().ok()?; kinds.push(format!("{}:{}", k.0 - 50000, e.CurrentAutomationId().unwrap_or_default())); Some(Part { text: k == UIA_TextControlTypeId, name: e.CurrentName().ok()?.to_string() }) }).filter(|p| !p.name.is_empty()).collect(); Ok((p, kinds.join(" "))) }; f().unwrap_or_default()
 }
 unsafe fn area(h: HWND) -> (i32, i32) { let mut r = RECT::default(); let _ = GetWindowRect(h, &mut r); (r.right - r.left, r.bottom - r.top) }
 /// WhatsApp rings in a small window of its own and sends no notification: is `h` such a window, beside its bigger main window?
@@ -502,11 +513,11 @@ unsafe fn small_whatsapp(h: HWND) -> bool {
 }
 fn call_window(id: isize) { small_thread("call window", move || unsafe {
     let _ = CoInitializeEx(None, COINIT_MULTITHREADED); let h = HWND(id as _); std::thread::sleep(Duration::from_millis(150)); if !small_whatsapp(h) { return; } let (w, t) = area(h); let mut rung = false;
-    // shortcut: "Accept" is read in English only; after 2 s an almost square window without the microphone in use counts as a call, without a name
+    // in a language we have no words for, an almost square window without the microphone in use counts as a call after 2 s
     for i in 0..150 {
         if !IsWindowVisible(h).as_bool() { break; }
-        if !rung { let v = texts(h); let who = caller(&v); let guess = i == 6 && w < t * 13 / 10 && t < w * 13 / 10 && call_app(&in_use("microphone")).is_none(); if i == 6 || who.is_some() { log(&format!("whatsapp window: {} {w}x{t}, {} texts, call: {}", title(h).1, v.len(), who.is_some())); }
-            if let Some(who) = who.or(guess.then(|| "WhatsApp call".into())) { rung = true; send(Ev::Ring("WhatsApp".into(), who)); } else if i >= 6 { return; } }
+        if !rung { let (v, kinds) = parts(h); let who = caller(&v); let guess = i == 6 && w < t * 13 / 10 && t < w * 13 / 10 && call_app(&in_use("microphone")).is_none(); if i == 6 || who.is_some() { log(&format!("whatsapp window: {} {w}x{t}, {} texts, call: {}, parts {kinds}", title(h).1, v.len(), who.is_some())); }
+            if let Some(who) = who.or_else(|| guess.then(|| caller_by_place(&v).unwrap_or("WhatsApp call".into()))) { rung = true; send(Ev::Ring("WhatsApp".into(), who)); } else if i >= 6 { return; } }
         std::thread::sleep(Duration::from_millis(300));
     }
     if rung { send(Ev::RingEnd); }
@@ -636,9 +647,20 @@ mod tests {
     }
     #[test] fn a_title_of_two_lines_is_a_title_and_a_text() { assert_eq!(super::said(["MEMORY OPTIMIZED\r\nReason: Low memory".to_string(), " ".into(), "now".into()].into_iter()), ["MEMORY OPTIMIZED", "Reason: Low memory", "now"]); }
     #[test] fn input_names() { let n = |a: &str| Note::Input(a.into()); assert_eq!(input(0x4409, true), n("EN")); assert_eq!(input(0x804, false), n("英")); assert_eq!(input(0x404, true), n("注")); assert_eq!(input(0x43E, true), n("MS")); }
-    #[test] fn call_window_texts() { let t = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>(); assert_eq!(caller(&t(&["WhatsApp", "Close", "Ana", "Voice call", "Accept"])), Some("Ana".into())); assert_eq!(caller(&t(&["WhatsApp", "Voice call", "Accept"])), Some("WhatsApp call".into())); assert_eq!(caller(&t(&["Ana", "Voice call", "End call"])), None); assert_eq!(caller(&t(&["Ana", "Accept"])), None); }
+    #[test] fn call_window_in_other_languages() {
+        let t = |v: &[&str]| v.iter().map(|s| Part { text: true, name: s.to_string() }).collect::<Vec<_>>();
+        for (close, kind, accept) in [("关闭", "语音通话", "接受"), ("关闭", "视频来电", "接听"), ("關閉", "語音通話", "接聽"), ("關閉", "視訊通話", "接受"), ("Tutup", "Panggilan suara", "Terima"), ("Tutup", "Panggilan video masuk", "Jawab"), ("Close", "Incoming video call", "Accept")] { assert_eq!(caller(&t(&["WhatsApp", close, "陈安娜", kind, accept])), Some("陈安娜".into()), "{kind}"); assert_eq!(caller(&t(&["陈安娜", kind, "End"])), None, "{kind}"); }
+        // no word is known: the kinds of the parts tell who it is
+        let p = |text, n: &str| Part { text, name: n.into() }; assert_eq!(caller_by_place(&[p(true, "WhatsApp"), p(false, "Zamknij"), p(true, "Ana"), p(true, "Połączenie głosowe"), p(false, "Odbierz")]), Some("Ana".into())); assert_eq!(caller_by_place(&[p(true, "WhatsApp"), p(true, "Ana")]), None);
+    }
+    #[test] fn finds_the_caller_in_other_languages() {
+        let t = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        for s in ["语音来电", "视频通话", "語音來電", "視訊通話", "Panggilan suara masuk", "Panggilan video"] { assert_eq!(ringing("WhatsApp", &t(&["Ana", s])), Some("Ana".into()), "{s}"); }
+        for s in ["未接语音通话", "未接來電", "错过的语音通话", "Panggilan suara terlepas", "Panggilan suara tidak dijawab", "你好", "Jawab saya"] { assert_eq!(ringing("WhatsApp", &t(&["Ana", s])), None, "{s}"); }
+    }
+    #[test] fn call_window_texts() { let t = |v: &[&str]| v.iter().map(|s| Part { text: true, name: s.to_string() }).collect::<Vec<_>>(); assert_eq!(caller(&t(&["WhatsApp", "Close", "Ana", "Voice call", "Accept"])), Some("Ana".into())); assert_eq!(caller(&t(&["WhatsApp", "Voice call", "Accept"])), Some("WhatsApp call".into())); assert_eq!(caller(&t(&["Ana", "Voice call", "End call"])), None); assert_eq!(caller(&t(&["Ana", "Accept"])), None); }
     /// reads a window made for the test, titled "island-call-test"
-    #[test] #[ignore] fn reads_a_window() { unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); let h = FindWindowW(None, &HSTRING::from("island-call-test")).unwrap(); let v = texts(h); println!("{v:?}"); assert_eq!(caller(&v), Some("Ana".into())); } }
+    #[test] #[ignore] fn reads_a_window() { unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); let h = FindWindowW(None, &HSTRING::from("island-call-test")).unwrap(); let (v, k) = parts(h); println!("{} {k}", v.len()); assert_eq!(caller(&v), Some("Ana".into())); } }
     #[test] fn finds_the_caller() { let t = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>(); assert_eq!(ringing("WhatsApp", &t(&["Ana", "Incoming voice call"])), Some("Ana".into())); assert_eq!(ringing("WhatsApp", &t(&["Ana", "Missed voice call"])), None); assert_eq!(ringing("WhatsApp", &t(&["Ana", "hello"])), None); assert_eq!(ringing("Mail", &t(&["Ana", "Incoming call"])), None); }
     #[test] fn quick_share_log() {
         let l = |st: &str, end: u8, p: &str| format!("I1 x] OnTransferUpdate: Target updated. share_target=ShareTarget<id: 6, device_name: A phone, is_incoming: 1, receive_disabled: 0>, metadata=TransferMetadata<usage: Sharing, status: {st}, is_final_status: {end}, is_self_share: 0, progress: {p}, is_original: 0>, destination_directory=D:\\Quick Share\\\nI1 y] something else\n"); let f = |s: &str| quick_share_status(s).unwrap();
