@@ -19,7 +19,8 @@ pub struct Agent { pub id: String, pub name: String, pub work: Work, pub steps: 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Phase { Ringing, Active, Ended }
 #[derive(Clone, Debug)]
-pub struct Call { pub app: String, pub who: String, pub phase: Phase, pub since: f64, pub muted: bool, pub can_mute: bool, pub can_end: bool, pub can_answer: bool, /// put away while it still rings: only the pill
+pub struct Call { pub app: String, pub who: String, pub phase: Phase, pub since: f64, pub muted: bool, pub can_mute: bool, pub can_end: bool, pub can_answer: bool, /// the camera has a button, and whether it is on
+    pub can_cam: bool, pub cam_on: bool, /// put away while it still rings: only the pill
     pub quiet: bool }
 #[derive(Clone, Debug)]
 pub struct Prog { pub id: String, pub title: String, pub sub: String, pub t: Option<f32>, pub done: bool, pub at: f64, /// what the ring showed when this value came

@@ -202,18 +202,6 @@ impl windows::Win32::Media::MediaFoundation::IMFSensorActivitiesReportCallback_I
     } }
 }
 pub fn call_app(users: &[String]) -> Option<String> { users.iter().find_map(|u| { let l = u.to_lowercase(); if l.contains("whatsapp") { Some("WhatsApp".into()) } else if l.contains("discord") { Some("Discord".into()) } else { None } }) }
-/// the name of a Google Meet call in the title of a browser window: its code, or the name of the meeting
-fn meeting(title: &str) -> Option<String> {
-    let t = title.strip_prefix("Google Meet - ").unwrap_or(title); let t = t.strip_prefix("Meet – ").or(t.strip_prefix("Meet - "))?; let is = |s: &str| ["Chrome", "Edge", "Firefox", "Brave", "Opera", "Vivaldi", "Chromium"].iter().any(|b| s.contains(b));
-    let end = [" - ", " — "].iter().filter_map(|d| t.rfind(d)).max().filter(|i| is(&t[*i..])).unwrap_or(t.len()); Some(t[..end].trim().to_string()).filter(|s| !s.is_empty())
-}
-/// the Meet window and the name of its call. Only the open tab gives a window its title, so what was found once stays while the browser uses the microphone
-pub static MEET: std::sync::Mutex<Option<(isize, String)>> = std::sync::Mutex::new(None);
-fn meet(users: &[String]) -> Option<String> {
-    let mut m = MEET.hold(); if !users.iter().any(|u| { let l = u.to_lowercase(); ["chrome", "msedge", "firefox", "brave", "opera", "vivaldi"].iter().any(|b| l.contains(b)) }) { *m = None; return None; }
-    if m.is_none() { unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL { if IsWindowVisible(h).as_bool() { if let Some(n) = meeting(&title(h).0) { *(l.0 as *mut Option<(isize, String)>) = Some((h.0 as isize, n)); return FALSE; } } TRUE } let _ = unsafe { EnumWindows(Some(each), LPARAM(&mut *m as *mut _ as isize)) }; }
-    m.as_ref().map(|_| "Google Meet".into())
-}
 pub fn privacy() {
     small_thread("privacy", || unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED); if has_media() { let _ = windows::Win32::Media::MediaFoundation::MFStartup(windows::Win32::Media::MediaFoundation::MF_VERSION, windows::Win32::Media::MediaFoundation::MFSTARTUP_LITE); } let Ok(wake) = CreateEventW(None, false, false, None) else { return log("privacy: no event, so the dots are off") };
@@ -227,7 +215,7 @@ pub fn privacy() {
             if reg && !armed { armed = RegNotifyChangeKeyValue(k, true, REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_CHANGE_NAME, wake, true).is_ok(); }
             let mut m = in_use("microphone"); if let Some(e) = &e { m.extend(mics(e)); } let on = cams.hold().clone(); let c = camera_on(&on, any_runs) || !in_use("webcam").is_empty(); let films = || { let mut f = in_use("graphicsCaptureProgrammatic"); f.extend(in_use("graphicsCaptureWithoutBorder")); f };
             // a screenshot is over at once and gets no dot
-            let mut f = films(); if !f.is_empty() && !last.2 { std::thread::sleep(Duration::from_millis(1200)); f = films(); if !f.is_empty() { log(&format!("screen recorded by {}", f.join(", "))); } } let screen = !f.is_empty(); let now = (c, !m.is_empty(), screen, !in_use("location").is_empty(), call_app(&m).or_else(|| meet(&m)));
+            let mut f = films(); if !f.is_empty() && !last.2 { std::thread::sleep(Duration::from_millis(1200)); f = films(); if !f.is_empty() { log(&format!("screen recorded by {}", f.join(", "))); } } let screen = !f.is_empty(); let now = (c, !m.is_empty(), screen, !in_use("location").is_empty(), call_app(&m)); crate::meet::hint(&m);
             if now != last { last = now.clone(); send(Ev::Privacy { cam: now.0, mic: now.1, screen: now.2, place: now.3, call: now.4 }); }
             // the microphone has no message for this, so it is looked at every 2 s
             if WaitForSingleObject(wake, 2000) == WAIT_OBJECT_0 { armed = false; std::thread::sleep(Duration::from_millis(250)); }
@@ -488,7 +476,7 @@ pub fn quick_share() {
     }));
 }
 fn percent(t: &str) -> Option<f32> { let i = t.find('%')?; let d: String = t[..i].trim_end().chars().rev().take_while(|c| c.is_ascii_digit()).collect(); let v: f32 = d.chars().rev().collect::<String>().parse().ok()?; (v <= 100.0).then_some(v / 100.0) }
-fn title(h: HWND) -> (String, String) { let (mut a, mut b) = ([0u16; 256], [0u16; 128]); unsafe { let n = GetWindowTextW(h, &mut a); let m = GetClassNameW(h, &mut b); (String::from_utf16_lossy(&a[..n as usize]), String::from_utf16_lossy(&b[..m as usize])) } }
+pub(crate) fn title(h: HWND) -> (String, String) { let (mut a, mut b) = ([0u16; 256], [0u16; 128]); unsafe { let n = GetWindowTextW(h, &mut a); let m = GetClassNameW(h, &mut b); (String::from_utf16_lossy(&a[..n as usize]), String::from_utf16_lossy(&b[..m as usize])) } }
 /// a part of a window as a screen reader sees it: plain text or something else, and its words
 pub struct Part { pub text: bool, pub name: String }
 /// the caller in the parts of WhatsApp's own call window: the line above "Voice call"
@@ -640,10 +628,6 @@ mod tests {
     #[test] fn a_phone_asks_with_its_name_and_pin() {
         let l = |s: &str, i: u8| format!("x\nI1230 OnTransferUpdate: Target updated. share_target=ShareTarget<id: 2, type: 1, device_name: Sam's phone, blue, device_id: 7MIA, is_known: 0, is_incoming: {i}, for_self_share: 0>, metadata=TransferMetadata<usage: Sharing, status: {s}, is_final_status: 0, progress: 0.00, token: 2044, is_original: 0>, destination_directory=D:\\x\\\n");
         use super::quick_share_offer as o; assert_eq!(o(&l("kAwaitingLocalConfirmation", 1)), Some(Some(("Sam's phone, blue".into(), "2044".into())))); assert_eq!(o(&l("kAwaitingLocalConfirmation", 0)), Some(None)); assert_eq!(o(&l("kInProgress", 1)), Some(None)); assert_eq!(o("nothing"), None);
-    }
-    #[test] fn a_meet_call_has_a_name() {
-        use super::meeting as m; assert_eq!(m("Meet – abc-defg-hij - Google Chrome").as_deref(), Some("abc-defg-hij")); assert_eq!(m("Google Meet - Meet – Team - weekly").as_deref(), Some("Team - weekly")); assert_eq!(m("Meet – Study group — Mozilla Firefox").as_deref(), Some("Study group"));
-        for s in ["Google Meet - Google Chrome", "Meet the team - Google Chrome", "Meet – ", ""] { assert_eq!(m(s), None, "{s}"); }
     }
     #[test] fn a_title_of_two_lines_is_a_title_and_a_text() { assert_eq!(super::said(["MEMORY OPTIMIZED\r\nReason: Low memory".to_string(), " ".into(), "now".into()].into_iter()), ["MEMORY OPTIMIZED", "Reason: Low memory", "now"]); }
     #[test] fn input_names() { let n = |a: &str| Note::Input(a.into()); assert_eq!(input(0x4409, true), n("EN")); assert_eq!(input(0x804, false), n("英")); assert_eq!(input(0x404, true), n("注")); assert_eq!(input(0x43E, true), n("MS")); }

@@ -22,7 +22,7 @@ pub enum Seg { /// plain text or Markdown
     Text, Focus, Secs, Lang, /// what the clipboard page lets through
     Clips }
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Act { Prev, Toggle, Next, Shuffle, Repeat, Seek(f32), Volume, Lyrics, Output, Tab(View), Close, OpenAgent, Mute, Hang, Answer, Decline, OpenCall, NewEvent, Month(i32), Day(i64), TimerSet(u32), TimerPause, TimerStop, Awake, Record, Voice, Lock, Settings, KbLight(f32), KbPage(u8), Ear(f32), /// a tap on a side ball, the minute ruler
+pub enum Act { Prev, Toggle, Next, Shuffle, Repeat, Seek(f32), Volume, Lyrics, Output, Tab(View), Close, OpenAgent, Mute, Camera, Hang, Answer, Decline, OpenCall, NewEvent, Month(i32), Day(i64), TimerSet(u32), TimerPause, TimerStop, Awake, Record, Voice, Lock, Settings, KbLight(f32), KbPage(u8), Ear(f32), /// a tap on a side ball, the minute ruler
     Ball(Live), Ruler, TrayItem(usize), TrayShare, TrayClear, /// the shelf: open a file, take one off, choose all, a strip comes to the front
     TrayOpen(usize), TrayOff(usize), TrayAll, TrayRoll(usize), Clip(usize), /// a thin strip beside the cards: it comes to the front
     ClipRoll(usize), ClipClear, Pin(usize), ClipOpen(usize), ClipQr(usize), Done, Later, /// Quick Share: take what the phone sends?
@@ -143,9 +143,10 @@ impl View {
     }
 }
 /// only buttons that really work (DECISIONS.md)
-fn call_buttons(c: &Call) -> Vec<(Act, u32, C, C)> {
+pub(crate) fn call_buttons(c: &Call) -> Vec<(Act, u32, C, C)> {
     let (grey, red) = (C::rgb(0x3A3A3C), C::rgb(0xFF453A)); let mut b = vec![(Act::OpenCall, 0xE8A7, grey, WHITE)];
     if c.phase == Phase::Active && c.can_mute { b.push(if c.muted { (Act::Mute, 0xF781, WHITE, BLACK) } else { (Act::Mute, 0xE720, grey, WHITE) }); }
+    if c.phase == Phase::Active && c.can_cam { b.push(if c.cam_on { (Act::Camera, 0xE714, grey, WHITE) } else { (Act::Camera, crate::signs::CAMOFF, WHITE, BLACK) }); }
     if c.phase == Phase::Ringing && c.can_answer { b.push((Act::Decline, 0xE711, red, WHITE)); b.push((Act::Answer, 0xE717, GREEN, WHITE)); }
     if c.phase == Phase::Active && c.can_end { b.push((Act::Hang, 0xE711, red, WHITE)); } b
 }
@@ -291,7 +292,7 @@ impl Ui<'_, '_> {
             View::Agent => self.agent(q), View::Timer => self.timer(q), View::Prog => self.prog(q), View::Rec => self.rec(q),
             View::ProgX => self.prog_x(q), View::ProgDone => self.prog_done(q), View::ProgDoneX => self.prog_done_x(q), View::TimerX => self.timer_x(q), View::TimerSet => self.timer_set(q),
             View::Call => if let Some(c) = m.the_call() {
-                let col = if c.phase == Phase::Ended { RED } else { GREEN }; p.icon(0xE717, q.x + q.h / 2.0, cy, u * 0.5, col);
+                let col = if c.phase == Phase::Ended { RED } else { GREEN }; p.icon(if c.app == crate::meet::APP { 0xE714 } else { 0xE717 }, q.x + q.h / 2.0, cy, u * 0.5, col);
                 let s = match c.phase { Phase::Ringing => tr("Incoming").into(), Phase::Active => mmss(m.now - c.since), Phase::Ended => tr("Ended").into() };
                 self.label(&s, q.x + q.w - self.end(q), cy, 0.42, col);
             },

@@ -1,6 +1,6 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 mod agents; mod anim; mod app; mod ask; mod auth; mod balls; mod bars; mod behind; mod blur; mod brain; mod buds; mod clip; mod connect; mod covers; mod discord; mod events; mod gfx; mod glance; mod digits; mod drop; mod ears;
-mod glass; mod island; mod jelly; #[cfg(test)] mod keys; mod lang; mod lenovo; mod live; mod lock; mod lyrics; mod material; mod media; mod model; mod mouse; mod needs;
+mod glass; mod island; mod jelly; #[cfg(test)] mod keys; mod lang; mod lenovo; mod live; mod lock; mod lyrics; mod material; mod media; mod meet; mod model; mod mouse; mod needs;
 mod pip; mod orb; mod pointer; mod quick; mod notes; mod online; mod queue; mod remove; mod shots; mod signs; mod sound; mod speech; mod spring; mod stack; mod sys; mod tools; mod util; mod video; mod views; mod work;
 #[cfg(test)] mod promo;
 use std::path::PathBuf;

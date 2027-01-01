@@ -33,7 +33,8 @@ pub enum Ev { /// how bright the screen is beside an open page, 0 to 1
     Icon(String, isize), /// a file of the shelf: its picture, its size in words
     File(std::path::PathBuf, isize, String), /// what Quick Share brought to this PC, the newest first
     Received(Vec<std::path::PathBuf>), /// a phone wants to send something with Quick Share: its name and the PIN; none = it was answered. And Windows is silent (Do Not Disturb)
-    Offer(Option<(String, String)>), Dnd(bool), Wifi(bool), /// a voice recording is written
+    Offer(Option<(String, String)>), Dnd(bool), Wifi(bool), /// the Google Meet call that runs; none = it is over
+    Meet(Option<crate::meet::Meet>), /// a voice recording is written
     Spoken(std::path::PathBuf), /// what you said to the glass ball
     Dictated(u32, std::result::Result<String, &'static str>), /// what it has understood so far
     Hearing(u32, String), /// the Uninstall page: which question it answers, how far it is, and what was found; a file or folder you chose for it

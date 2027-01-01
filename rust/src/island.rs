@@ -43,6 +43,8 @@ const SWING: f32 = 1.17;
 pub fn bar_zoom(m: &Model) -> f32 { 1.0 + 0.7 * (m.x.zoom - 1.0) }
 impl Island {
     pub fn new() -> Self { Island { glass: Default::default(), cur: View::Idle, prev: None, w: Spring::at(BLOB as f64), h: Spring::at(1.0), rad: Spring::at(0.5), fin: Fade::at(1.0), fout: Fade::at(0.0), tabs: Fade::at(0.0), drip: Spring::at(0.0), tab: Knob::at(0.0), bar: r(0.0, 0.0, 0.0, 0.0), held: false, film: false, lift: Spring::at(0.0), sip: Fade::at(0.0), dot: Fade::at(0.0), dot_c: GREEN, mouse: (0.0, 0.0), lean: (Spring::at(0.0), Spring::at(0.0)), ball: Fade::at(0.0), loud: Spring::at(0.0), card: Spring::at(0.0), hung: r(0.0, 0.0, 0.0, 0.0), then: None, flow: None, note: None, gone: None, scan: Scan::Rest, balls: Balls::default(), came: -9.0, went: -9.0, slide: 0.0, buds: false, power: false, pair: Spring::at(0.0), hits: vec![], hover: None, over: false, shown: Fade::at(1.0), shift: Spring::at(0.0), runs: None, idle: Fade::at(0.0) } }
+    /// when the page that is open now came
+    pub fn since(&self) -> f64 { self.came }
     pub fn busy_view(&self) -> View { self.then.unwrap_or(self.cur) }
     /// true when it starts to move
     pub fn go(&mut self, v: View, m: &Model) -> bool {
@@ -283,7 +285,7 @@ mod tests {
         m.track(&[Live::Rec]); m.rec = Some(0.0); go(&mut i, &mut m, 2.0); at(&i, -1.875, 2.85); assert_eq!((i.runs, i.idle.x), (Some(View::Rec), 1.0));
         m.scan(Scan::Wait); go(&mut i, &mut m, 0.1); m.scan(Scan::Rest); go(&mut i, &mut m, 0.1); m.scan(Scan::Wait); m.track(&[Live::Rec, Live::Media]); go(&mut i, &mut m, 2.0); let q = i.rect(0.0, 0.0, 1.0); assert!((q.w - 5.17).abs() < 0.01 && q.cx().abs() < 0.01 && i.idle.x == 0.0 && i.reach().1 < 2.6);
         // a call comes before the search for a face, without a name, and the search is still there after it
-        m.call = Some(Call { app: "WhatsApp".into(), who: "Ana".into(), phase: Phase::Ringing, since: m.now, muted: false, can_mute: false, can_end: false, can_answer: false, quiet: false }); go(&mut i, &mut m, 2.0); assert_eq!(i.runs, Some(View::Call)); assert_eq!(i.h.x, 1.0);
+        m.call = Some(Call { app: "WhatsApp".into(), who: "Ana".into(), phase: Phase::Ringing, since: m.now, muted: false, can_mute: false, can_end: false, can_answer: false, can_cam: false, cam_on: false, quiet: false }); go(&mut i, &mut m, 2.0); assert_eq!(i.runs, Some(View::Call)); assert_eq!(i.h.x, 1.0);
         m.call = None; go(&mut i, &mut m, 2.0); assert!((i.w.x - 5.17).abs() < 0.01); m.scan(Scan::No); go(&mut i, &mut m, 0.5); m.scan(Scan::Wait); go(&mut i, &mut m, 0.2); m.scan(Scan::No); go(&mut i, &mut m, 3.0); at(&i, -1.875, 2.85); assert_eq!(i.runs, Some(View::Music));
         m.track(&[]); m.rec = None; go(&mut i, &mut m, 2.0); at(&i, -0.975, 1.95); m.scan(Scan::Yes); go(&mut i, &mut m, 1.0); assert!((i.w.x - 5.17).abs() < 0.01); m.scan(Scan::Open); go(&mut i, &mut m, 1.0); at(&i, -0.975, 1.95); assert_eq!(i.reach().1, 0.0);
         // an agent and a lesson never show there
