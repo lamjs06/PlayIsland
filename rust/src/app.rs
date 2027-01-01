@@ -585,7 +585,8 @@ impl App {
             Ev::Behind(b) => { self.clear = if self.m.behind.is_some() { 0.95 - 0.2 * b } else { 0.54 - 0.24 * b }; self.dirty = true; }
             Ev::Mute(m, v) => { let mine = self.locked && self.l.grab == Some(Grab::Volume); if !mine { self.l.volume = v; } // our own slider answers late
                 let was = self.muted.replace(m); if was.is_some_and(|w| w != m) { self.note(Note::Silent(m), 3.0) } else if self.m.seek.is_none() && !mine { self.note(Note::Volume(v, m), 3.0); } }
-            Ev::Privacy { cam, mic, screen, place, call } => { self.m.cam = cam; self.m.mic = mic; let c = if cam { Some(C::rgb(0x30D158)) } else if mic { Some(C::rgb(0xFF9F0A)) } else if screen { Some(C::rgb(0xFF453A)) } else if place { Some(C::rgb(0x0A84FF)) } else { None }; if c != self.m.private.map(|p| p.0) { self.m.private = c.map(|c| (c, now)); } self.call_state(call); }
+            Ev::Wifi(on) => { self.m.wifi = on; self.dirty = true; }
+            Ev::Privacy { cam, mic, screen, place, call } => { self.m.filmed = screen; self.dirty = true; self.m.cam = cam; self.m.mic = mic; let c = if cam { Some(C::rgb(0x30D158)) } else if mic { Some(C::rgb(0xFF9F0A)) } else if screen { Some(C::rgb(0xFF453A)) } else if place { Some(C::rgb(0x0A84FF)) } else { None }; if c != self.m.private.map(|p| p.0) { self.m.private = c.map(|c| (c, now)); } self.call_state(call); }
             Ev::RingEnd => if self.m.call.as_ref().map_or(false, |c| c.phase == Phase::Ringing) { log("call: stopped ringing"); if let Some(c) = &mut self.m.call { c.phase = Phase::Ended; c.since = now; } if self.opened == Some(View::CallCard) { self.opened = None; } self.dirty = true; },
             Ev::Ring(app, who) => if self.m.call.as_ref().map_or(true, |c| c.phase == Phase::Ended || c.phase == Phase::Ringing && !who.ends_with(" call")) { log("call: incoming"); self.m.call = Some(Call { app, who, phase: Phase::Ringing, since: now, muted: false, can_mute: false, can_end: false, can_answer: false, quiet: false }); },
             Ev::Call(i) => if let Some(c) = &mut self.m.call { if let Some(w) = i.who { c.who = w; } c.muted = i.muted; c.can_mute = true; c.can_end = true; },
@@ -629,7 +630,8 @@ impl App {
     }
     fn power(&mut self, g: GUID, v: u32) {
         if g == GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS { if std::mem::replace(&mut self.power0.0, true) && self.quiet.is_none() { self.note(Note::Brightness(v as f32 / 100.0), 3.0); } return; }
-        let (b, ac) = self.m.battery.unwrap_or((100, false)); let n = if g == GUID_ACDC_POWER_SOURCE { (b, v == 0) } else { (v.min(100) as u8, ac) }; self.m.battery = Some(n); self.dirty = true;
+        // a PC without a battery is told about its power too
+        let Some((b, ac)) = self.m.battery else { return }; let n = if g == GUID_ACDC_POWER_SOURCE { (b, v == 0) } else { (v.min(100) as u8, ac) }; self.m.battery = Some(n); self.dirty = true;
         if g == GUID_ACDC_POWER_SOURCE && std::mem::replace(&mut self.power0.1, true) { self.quiet = Some(self.m.now + 3.0); self.note(Note::Battery(n.0, if n.1 { Power::Charging } else { Power::Unplugged }), 2.2); gpu(n.1); } if n.1 { self.low = 0; } else { for l in [20u8, 10] { if n.0 <= l && (self.low == 0 || self.low > l) { self.low = l; self.note(Note::Battery(n.0, Power::Low), 3.5); } } }
     }
 
@@ -745,6 +747,7 @@ impl App {
         if self.glass.is_some() && self.broken.map_or(false, |t| self.m.now > t) { self.broken = None; if let Some(x) = &self.glass { x.0.break_it(); } }
         // charger in or out, or the glass came or went
         if !self.l.unlocking && self.lsurf.as_ref().map_or(false, |s| s.film.is_some()) { self.play_film(); }
+        self.l.pill = (self.geo.top + 0.5 * self.geo.u, self.geo.mon.right as f32 / 2.0 + 2.6 * self.geo.u);
         let Some(s) = &mut self.lsurf else { return }; let (l, i, m, geo) = (&mut self.l, &mut self.i, &self.m, &self.geo); let (w, h) = (geo.mon.right as f32, geo.mon.bottom as f32);
         // while the artwork page rests, the graphics card moves the picture and nothing has to be drawn for it
         l.live = s.video(l.out.x as f32, l.settled()); let live = l.live; l.film = s.film_frame(); l.still = m.battery.map_or(false, |b| !b.1); l.under = if let (true, Some(a)) = (l.settled(), l.art.clone()) { let d = l.sway(m, w).0; let up = s.put_under(&self.g, &a, ((1.545 * w) as u32, (1.03 * h) as u32, -0.015 * h), d).unwrap_or(false); if !up { self.dirty = true; } up } else { s.cover_under(); false }; 

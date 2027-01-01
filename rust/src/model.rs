@@ -184,7 +184,8 @@ pub struct Model { /// the tools and the widgets of Home
     pub unix: i64, /// a login code from a message, and until when it can be copied
     pub code: Option<(String, f64)>, /// a meeting that starts now: its start in local seconds, its link
     pub meet: Option<(i64, String)>, /// a phone that waits with Quick Share: name, PIN. And whether Windows is silent
-    pub offer: Option<(String, String)>, pub dnd: Option<bool>, /// what records is the microphone, not the screen
+    pub offer: Option<(String, String)>, pub dnd: Option<bool>, /// this PC is on a Wi-Fi; another program records the screen
+    pub wifi: bool, pub filmed: bool, /// what records is the microphone, not the screen
     pub voice: bool, /// how far the pill is pulled down, in P, while your hand still holds it
     pub pull: Option<f32>, /// soonest first
     pub reminders: Vec<crate::needs::Reminder>, pub rem_on: bool, /// what is written on the reminder page
@@ -192,7 +193,7 @@ pub struct Model { /// the tools and the widgets of Home
     pub hung_sure: bool, pub qr: Option<(usize, Vec<bool>)>,
 }
 impl Default for Model { fn default() -> Self { Model { notch: false, behind: None, sung: Default::default(), icons: Default::default(), files: Default::default(), x: Default::default(), was_call: None, press: None, hover_at: -9.0, duo_at: None, figure: vec![], duo_try: None, knob: Default::default(), seek: None, clear: 0.0, now: 0.0, clock: Clock::default(), media: None, art: None, old_art: None, flip_at: -9.0, accent: WHITE, lines: vec![], agents: vec![], call: None, progs: vec![],
-    timer: None, timer_paused: None, awake: None, weather: None, events: vec![], cal_on: false, day: None, month: 0, battery: None, note: None, scan: (Scan::Rest, 0.0, Scan::Rest, 0.0), buds: None, buds_on: None, buds_power: None, buds_mode: None, mouse: None, clips: vec![], glance: None, ear: Default::default(), ear_held: false, ear_no: -9.0, asks: vec![], enroll: None, light: None, rec: None, cam: false, mic: false, tray: vec![], live: vec![], pinned: None, fold: None, timer_done: None, timer_total: 0.0, ruler: Ruler { p: 15.0, to: 15.0, shown: 15, ..Default::default() }, toast: None, queue: vec![], toast_app: String::new(), toast_c: WHITE, ready: false, toast_icon: None, drag: false, private: None, vpn: false, unix: 0, code: None, meet: None, offer: None, dnd: None, voice: false, pull: None, reminders: vec![], rem_on: true, typed: String::new(), hung: None, hung_sure: false, qr: None } } }
+    timer: None, timer_paused: None, awake: None, weather: None, events: vec![], cal_on: false, day: None, month: 0, battery: None, note: None, scan: (Scan::Rest, 0.0, Scan::Rest, 0.0), buds: None, buds_on: None, buds_power: None, buds_mode: None, mouse: None, clips: vec![], glance: None, ear: Default::default(), ear_held: false, ear_no: -9.0, asks: vec![], enroll: None, light: None, rec: None, cam: false, mic: false, tray: vec![], live: vec![], pinned: None, fold: None, timer_done: None, timer_total: 0.0, ruler: Ruler { p: 15.0, to: 15.0, shown: 15, ..Default::default() }, toast: None, queue: vec![], toast_app: String::new(), toast_c: WHITE, ready: false, toast_icon: None, drag: false, private: None, vpn: false, unix: 0, code: None, meet: None, offer: None, dnd: None, wifi: false, filmed: false, voice: false, pull: None, reminders: vec![], rem_on: true, typed: String::new(), hung: None, hung_sure: false, qr: None } } }
 impl Model {
     pub fn enroll_end(&self) -> Option<(bool, f64)> { self.enroll.as_ref().and_then(|e| e.end) }
     /// the call, or the one that just ended while it still fades out

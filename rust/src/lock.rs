@@ -43,7 +43,8 @@ pub struct Lock {
     pub asked: f64, /// the number of that question. Every unlock and every lock begins a new one
     pub ask_n: u32, pub shake: Fade, card: [Spring; CARDS], /// the cards from top to bottom, how many are folded behind the front one, the wheel past an end and when, where each one stands, how far it still is from there, the bigger card of a request
     order: [usize; CARDS], pub fold: Spring, raw: Option<(f64, f64)>, count: usize, place: [Place; CARDS], slide: [Spring; CARDS], moved: bool, ask: Spring, lyric: Spring, /// the row under the clock: battery, air, weather
-    pub info: bool, /// the request on the card, open or not, since when: a click only counts once it could be read
+    pub info: bool, /// the middle of the island and how far to the right it can reach, in px from the top left
+    pub pill: (f32, f32), /// the request on the card, open or not, since when: a click only counts once it could be read
     seen: (u32, bool, f64), pub hits: Vec<(R, LAct)>, pub name: String, pub avatar: Option<Bmp>, pub font: (Fam, i32), pub volume: f32, pub unlocking: bool, first: bool,
 }
 /// the room of the song line on the music card, in P
@@ -98,8 +99,8 @@ impl Lock {
     pub fn along(&self, x: f32) -> f32 { let at = |f: &dyn Fn(&LAct) -> bool| self.hits.iter().find(|h| f(&h.1)).map(|h| h.0); match self.grab {
         Some(Grab::Tabs(..)) => match (at(&|a| *a == LAct::Lyrics), at(&|a| *a == LAct::Queue)) { (Some(a), Some(b)) => (1.0 + (x - a.cx()) / (b.cx() - a.cx())).clamp(0.9, 2.1), _ => 1.0 },
         g => at(&|a| if g == Some(Grab::Seek) { matches!(a, LAct::V(Act::Seek(_))) } else { *a == LAct::Volume }).map_or(0.0, |q| ((x - q.x) / q.w).clamp(0.0, 1.0)) } }
-    pub fn new() -> Self { Lock { color: None, shape: Default::default(), clock: true, boxed: Boxed::Glass, face: false, big: Big::Off, wall: None, blur: None, art: None, old: None, swap: Fade::at(1.0), full: Fade::at(0.0), split: Spring::at(0.0), tab: 0, shown: 0, page: Fade::at(0.0), dot: Spring::at(0.0), spot: crate::drop::Knob::at(1.0), gone: vec![], rise: Spring::at(0.0), picked: None, menu: Fade::at(0.0), pop: Spring::at(0.0), cut: Default::default(), field: Default::default(), typed: 0.0, grab: None, knob: crate::drop::Knob::at(0.0), on: Grab::Volume, seek: None, outs: vec![], drift: 0.0, going: None, still: false, under: false, live: false, film: None, ui: Fade::at(1.0), out: Fade::at(1.0), say: Say::Hint, pw: String::new(), fails: 0, until: 0.0, trouble: None, asked: 0.0, ask_n: 0, shake: Fade::at(0.0), card: std::array::from_fn(|_| Spring::at(0.0)), order: [0, 3, 4, 5, 1, 2, 7, 6], fold: Spring::at(0.0), raw: None, count: 0, place: [Place { y: 0.0, s: 1.0, a: 0.0, strip: None, free: false }; CARDS], slide: std::array::from_fn(|_| Spring::at(0.0)), moved: false, ask: Spring::at(0.0), lyric: Spring::at(0.0), info: true, seen: (0, false, 0.0), hits: vec![], name: String::new(), avatar: None, font: (Fam::Round, 700), volume: 0.5, unlocking: false, first: true } }
-    pub fn reset(&mut self) { let (w, b, a, n, f, v, art) = (self.wall.take(), self.blur.take(), self.avatar.take(), std::mem::take(&mut self.name), self.font, self.volume, self.art.take()); *self = Lock { wall: w, blur: b, avatar: a, name: n, font: f, volume: v, art, color: self.color, shape: self.shape, clock: self.clock, boxed: self.boxed, info: self.info, ..Lock::new() }; }
+    pub fn new() -> Self { Lock { color: None, shape: Default::default(), clock: true, boxed: Boxed::Glass, face: false, big: Big::Off, wall: None, blur: None, art: None, old: None, swap: Fade::at(1.0), full: Fade::at(0.0), split: Spring::at(0.0), tab: 0, shown: 0, page: Fade::at(0.0), dot: Spring::at(0.0), spot: crate::drop::Knob::at(1.0), gone: vec![], rise: Spring::at(0.0), picked: None, menu: Fade::at(0.0), pop: Spring::at(0.0), cut: Default::default(), field: Default::default(), typed: 0.0, grab: None, knob: crate::drop::Knob::at(0.0), on: Grab::Volume, seek: None, outs: vec![], drift: 0.0, going: None, still: false, under: false, live: false, film: None, ui: Fade::at(1.0), out: Fade::at(1.0), say: Say::Hint, pw: String::new(), fails: 0, until: 0.0, trouble: None, asked: 0.0, ask_n: 0, shake: Fade::at(0.0), card: std::array::from_fn(|_| Spring::at(0.0)), order: [0, 3, 4, 5, 1, 2, 7, 6], fold: Spring::at(0.0), raw: None, count: 0, place: [Place { y: 0.0, s: 1.0, a: 0.0, strip: None, free: false }; CARDS], slide: std::array::from_fn(|_| Spring::at(0.0)), moved: false, ask: Spring::at(0.0), lyric: Spring::at(0.0), info: true, pill: (0.0, 0.0), seen: (0, false, 0.0), hits: vec![], name: String::new(), avatar: None, font: (Fam::Round, 700), volume: 0.5, unlocking: false, first: true } }
+    pub fn reset(&mut self) { let (w, b, a, n, f, v, art) = (self.wall.take(), self.blur.take(), self.avatar.take(), std::mem::take(&mut self.name), self.font, self.volume, self.art.take()); *self = Lock { wall: w, blur: b, avatar: a, name: n, font: f, volume: v, art, color: self.color, shape: self.shape, clock: self.clock, boxed: self.boxed, info: self.info, pill: self.pill, ..Lock::new() }; }
     pub fn show_art(&mut self, on: bool) { if on && self.art.is_none() { return; } if on { self.full.go(1.0, 216.0, 0.0) } else { self.full.go(0.0, 165.0, 0.0); self.menu.go(0.0, 100.0, 0.0); self.side(0); } }
     /// lyrics (1), queue (2), or the picture alone (0). Between the two pages the old one goes in 65 ms, the new one comes in 65 ms, and the white dot slides over
     pub fn side(&mut self, t: u8) {
@@ -208,6 +209,22 @@ impl Lock {
         if !fits { let b = r(q.x + e, y, bw, bh); btn(b, tr("Deny"), C::rgb(0x3A3A3C)); hits.push((b, LAct::Answer(a.id, false))); return; }
         let half = (bw - e) / 2.0; for (i, (s, bg, ok)) in [(tr("Deny"), C::rgb(0x3A3A3C), false), (tr("Allow"), C::rgb(0x0A84FF), true)].into_iter().enumerate() { let b = r(q.x + e + (half + e) * i as f32, y, half, bh); btn(b, s, bg); hits.push((b, LAct::Answer(a.id, ok))); }
     }
+    /// top right, as on the Mac but easier to read: the screen is recorded, what the keyboard types, the battery, the Wi-Fi. Only what is true now.
+    /// Its middle is the middle of the island, and it is as far from the right edge as from the top. Without room beside the island the words about the recording go and their sign stays
+    fn corner(&self, p: &Pen, m: &Model, w: f32, h: f32) {
+        let px = (0.020 * w.min(h)).round(); let (y, end) = if self.pill.0 > 0.0 { self.pill } else { (0.0165 * h, w / 2.0) }; let y = y.max(0.7 * px); let gap = 0.8 * px; let code = match crate::sys::typing() { s if s == "EN" || s == "英" => "ABC".to_string(), s => s };
+        let words = tr("Screen is being recorded"); let wide = |s: &str| p.g.text_w(s, Fam::Text, px, 600).ceil() + 1.0; let (tc, tw) = (wide(&code), wide(words)); let film = m.filmed || m.rec.is_some() && !m.voice;
+        let (sign, bw, bh) = (1.15 * px, 1.75 * px, 0.86 * px); let edge = w - (y - 0.5 * px); let fixed = |f: bool| edge - if m.wifi { sign + gap } else { 0.0 } - m.battery.map_or(0.0, |_| bw + 0.16 * px + gap) - tc - 0.3 * px - sign - if f { gap + sign } else { 0.0 }; let said = film && fixed(true) - 0.3 * px - tw > end + 2.0 * px;
+        let row = |p: &Pen, black: bool| {
+            let c = |c: C, a: f32| if black { BLACK.a(0.6) } else { c.a(a) }; let text = |s: &str, x: f32, ww: f32| p.text(s, r(x, y - px, ww + 4.0, 2.0 * px), Fam::Text, px, 600, Al::L, c(WHITE, 1.0)); let mut x = edge;
+            if m.wifi { p.icon(0xE701, x - sign / 2.0, y, sign, c(WHITE, 1.0)); x -= sign + gap; }
+            if let Some((n, ac)) = m.battery { x -= 0.13 * px; p.rr(r(x, y - 0.18 * bh, 0.13 * px, 0.36 * bh), 0.06 * px, c(WHITE, 0.55)); x -= bw + 0.03 * px; let q = r(x, y - bh / 2.0, bw, bh); let col = if ac { GREEN } else if n <= 20 { RED } else { WHITE };
+                p.rr(q, 0.32 * bh, c(WHITE, 0.4)); if !black { p.clip(r(q.x, q.y, q.w * n.min(100) as f32 / 100.0, q.h), || p.rr(q, 0.32 * bh, col.a(0.95))); p.text(&n.to_string(), r(q.x, q.y - px * 0.5, q.w, q.h + px), Fam::Text, 0.74 * px, 700, Al::M, C(0.08, 0.08, 0.1, 1.0)); } x -= gap; }
+            x -= sign; p.icon(0xE765, x + sign / 2.0, y, sign, c(WHITE, 1.0)); x -= 0.3 * px + tc; text(&code, x, tc);
+            if film { x -= gap + sign; p.icon(0xE7F4, x + sign / 2.0, y, sign, c(WHITE, 1.0)); if said { text(words, x - 0.3 * px - tw, tw); } }
+        };
+        p.blurred(0.16 * px, |p| row(p, true)); row(p, false);
+    }
     fn home(&self, p: &Pen, m: &Model, w: f32, h: f32, hits: &mut Vec<(R, LAct)>) {
         let s = r(0.0, 0.0, w, h); let c = m.clock; let t = |s: &str, x: f32, y: f32, ww: f32, px: f32, wt: i32, al: Al, c: C| p.text(s, r(x, y - px, ww, px * 2.0), Fam::Text, px, wt, al, c);
         let tinted = |s: &str, y: f32, px: f32, wt: i32, c: C| { t(s, 0.0, y + 1.0, w, px, wt, Al::M, BLACK.a(0.28 * c.3)); t(s, 0.0, y, w, px, wt, Al::M, c); }; let shadow = |s: &str, y: f32, px: f32, wt: i32| tinted(s, y, px, wt, WHITE);
@@ -274,15 +291,7 @@ impl Lock {
         *p.frost.borrow_mut() = None; // the island is drawn with the same pen, and it is black
         let n = self.count; let hid = (self.fold.x as f32 - n as f32 + 1.0).clamp(0.0, 1.0); if n > 0 && hid > 0.3 { let a = (hid - 0.3) / 0.7; let s = if lang::zh() { format!("{n} 个实时活动") } else { format!("{n} Live {}", if n == 1 { "Activity" } else { "Activities" }) }; let px = 0.0155 * h; let tw = p.g.text_w(&s, Fam::Text, px, 500); let (x, y) = ((w - tw) / 2.0 + px * 0.45, 0.8 * h); p.dot(x - px * 0.75, y, px * 0.2, WHITE.a(a)); t(&s, x, y, tw + 4.0, px, 500, Al::L, WHITE.a(a)); }
         });
-        // top right, as on the Mac: what the keyboard types, and the battery with its number
-        p.layer(full, 0.0, show(1), || {
-            let (px, y) = (0.0135 * h, 0.0165 * h); let mut x = w - 0.0125 * h;
-            if let Some((n, ac)) = m.battery {
-                let (bw, bh) = (px * 2.05, px * 1.05); x -= px * 0.16; p.rr(r(x, y - bh * 0.18, px * 0.13, bh * 0.36), px * 0.06, WHITE.a(0.55)); x -= bw + px * 0.05; let q = r(x, y - bh / 2.0, bw, bh);
-                let c = if ac { GREEN } else if n <= 20 { RED } else { WHITE }; p.rr(q, bh * 0.32, WHITE.a(0.4)); p.clip(r(q.x, q.y, q.w * n as f32 / 100.0, q.h), || p.rr(q, bh * 0.32, c.a(0.95))); p.text(&n.to_string(), r(q.x, q.y - px * 0.5, q.w, q.h + px), Fam::Text, px * 0.8, 700, Al::M, C(0.08, 0.08, 0.1, 1.0)); x -= px * 0.75;
-            }
-            x -= px * 0.95; p.icon(0xE765, x + px * 0.45, y, px * 1.15, WHITE); let s = crate::sys::typing(); let tw = p.g.text_w(&s, Fam::Text, px, 600); x -= px * 0.4 + tw; t(&s, x, y + 1.0, tw + 3.0, px, 600, Al::L, BLACK.a(0.25)); t(&s, x, y, tw + 3.0, px, 600, Al::L, WHITE);
-        });
+        p.layer(full, 0.0, show(1), || self.corner(p, m, w, h));
         // you
         let (cx, cy, rr) = (w / 2.0, 0.873 * h, 0.0265 * h); let sh = (self.shake.x * std::f64::consts::TAU * 3.0).sin() as f32 * self.shake.x as f32 * 0.012 * h;
         p.layer(full, 0.0, show(2), || { p.dot(cx, cy, rr, WHITE.a(0.25)); if let Some(a) = &self.avatar { p.image(a, r(cx - rr, cy - rr, rr * 2.0, rr * 2.0), rr, 1.0) } else { p.icon(0xE77B, cx, cy, rr, WHITE) } });

@@ -23,7 +23,7 @@ pub fn date2(mo: u32, d: u32) -> String { if zh() { date(mo, d) } else { format!
 pub fn full(wd: usize, mo: u32, d: u32) -> String { if zh() { format!("{} {}", date(mo, d), day(wd)) } else { format!("{} {}", day(wd), date2(mo, d)) } }
 pub fn han(s: &str) -> Option<&'static str> { Some(match s {
     // calls, music
-    "Incoming" | "Incoming call" => "来电", "Ended" => "已结束", "Call ended" => "通话已结束", "Nothing playing" => "未在播放", "No synced lyrics for this song" => "这首歌没有同步歌词", "Playing Next" => "接下来播放", "Continue Playing" => "继续播放", "Open the music app" => "打开音乐应用",
+    "Incoming" | "Incoming call" => "来电", "Screen is being recorded" => "屏幕正在被录制", "Ended" => "已结束", "Call ended" => "通话已结束", "Nothing playing" => "未在播放", "No synced lyrics for this song" => "这首歌没有同步歌词", "Playing Next" => "接下来播放", "Continue Playing" => "继续播放", "Open the music app" => "打开音乐应用",
     // agents and progress
     "Progress" => "进度", "No agent is working" => "没有正在工作的智能体", "Finished" => "已完成", "Needs your approval" => "需要你批准", "Waiting for your answer" => "等待你回答", "Working on your task" => "正在处理你的任务", "Saved" => "已保存", "Saving…" => "正在保存…",
     "Answer" => "回答", "Approve" => "批准", "Done" => "完成", "Run a command" => "运行命令", "Find files" => "查找文件", "Search the code" => "搜索代码", "Search the web" => "搜索网页", "Downloading" => "正在下载", "Downloaded" => "已下载", "Copying" => "正在复制", "Quick Share" => "快速分享", "Week" => "本周",

@@ -618,10 +618,10 @@ fn internet(told: Told, web: bool, wifi: bool, left: bool) -> (Told, Option<bool
 } }
 pub fn network() {
     small_thread("network", || {
-        unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); } let (t, r) = std::sync::mpsc::channel::<()>(); let t = std::sync::Mutex::new(t); let mut last = net_state(); let mut told = if last.2 { Told::Fine } else { Told::Off };
+        unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); } let (t, r) = std::sync::mpsc::channel::<()>(); let t = std::sync::Mutex::new(t); let mut last = net_state(); send(Ev::Wifi(last.0.is_some())); let mut told = if last.2 { Told::Fine } else { Told::Off };
         let _ = windows::Networking::Connectivity::NetworkInformation::NetworkStatusChanged(&windows::Networking::Connectivity::NetworkStatusChangedEventHandler::new(move |_| { let _ = t.hold().send(()); Ok(()) }));
         while r.recv().is_ok() {
-            std::thread::sleep(Duration::from_millis(1500)); while r.try_recv().is_ok() {} let mut now = net_state(); let left = last.0.is_some() && now.0.is_none();
+            std::thread::sleep(Duration::from_millis(1500)); while r.try_recv().is_ok() {} let mut now = net_state(); if now.0.is_some() != last.0.is_some() { send(Ev::Wifi(now.0.is_some())); } let left = last.0.is_some() && now.0.is_none();
             if now.1 != last.1 { note(Note::Net(true, now.1, String::new())) } else if now.0 != last.0 { note(Note::Net(false, now.0.is_some(), now.0.clone().unwrap_or_default())) }
             // a network that just came up needs a moment until Windows has tried the internet
             if internet(told, now.2, now.0.is_some(), left).1 == Some(false) { std::thread::sleep(Duration::from_secs(5)); let n = net_state(); now.2 = n.2; }
