@@ -100,7 +100,9 @@ Fill movement between values is not shown in any reference. ESTIMATED: GROW with
 
 In every reference the material is solid black at the top and turns to dark glass near the bottom. In the V1 player the change starts at about 60 % of the height. MEASURED. Not built this round.
 
-## Old island animations (from lock.ps1, kept exactly)
+## Old island animations (from lock.ps1)
+
+Message sizes, the fold between two messages, the lock pill and the password unlock follow the real Mac since 31 December 2026; see `DECISIONS.md`. The rest is kept exactly.
 
 P = pill height at rest. Curves (winl.cs): Spring z 0.82, Pop z 0.7 (both w 10), Out = critically damped w 8, Soft = sine in-out. A step with no curve is linear. All times in ms from the start.
 

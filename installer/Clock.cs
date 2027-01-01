@@ -24,6 +24,7 @@ partial class SettingsUi
     {
         var c = Card(page, null);
         AddRow(c, "Show large clock", "Off: the time stands beside the date.", Switch(On("clock"), s => { style["clock"] = s.IsChecked == true; Save(); }));
+        AddRow(c, "Facts under the clock", "Mouse, air, weather and sunset.", Switch(On("lockInfo"), s => { style["lockInfo"] = s.IsChecked == true; Save(); }));
         Sep(c); var row = new System.Windows.Controls.Primitives.UniformGrid { Columns = 6, Margin = new Thickness(8, 10, 8, 8) }; c.Children.Add(row);
         foreach (var f in Faces)
         {

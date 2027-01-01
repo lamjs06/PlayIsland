@@ -42,9 +42,12 @@ pub struct Lock {
     pub trouble: Option<&'static str>, /// a password is being checked, until then at the latest: if no answer ever comes, the box must open again
     pub asked: f64, /// the number of that question. Every unlock and every lock begins a new one
     pub ask_n: u32, pub shake: Fade, card: [Spring; CARDS], /// the cards from top to bottom, how many are folded behind the front one, the wheel past an end and when, where each one stands, how far it still is from there, the bigger card of a request
-    order: [usize; CARDS], pub fold: Spring, raw: Option<(f64, f64)>, count: usize, place: [Place; CARDS], slide: [Spring; CARDS], moved: bool, ask: Spring, /// the request on the card, open or not, since when: a click only counts once it could be read
+    order: [usize; CARDS], pub fold: Spring, raw: Option<(f64, f64)>, count: usize, place: [Place; CARDS], slide: [Spring; CARDS], moved: bool, ask: Spring, lyric: Spring, /// the row under the clock: battery, air, weather
+    pub info: bool, /// the request on the card, open or not, since when: a click only counts once it could be read
     seen: (u32, bool, f64), pub hits: Vec<(R, LAct)>, pub name: String, pub avatar: Option<Bmp>, pub font: (Fam, i32), pub volume: f32, pub unlocking: bool, first: bool,
 }
+/// the room of the song line on the music card, in P
+const SUNG: f32 = 0.95;
 const ROLLS: f64 = 0.2;
 /// 0 player, 1 awake, 2 focus, 3 agent, 4 progress, 5 recording, 6 earbuds
 const CARDS: usize = 8;
@@ -95,8 +98,8 @@ impl Lock {
     pub fn along(&self, x: f32) -> f32 { let at = |f: &dyn Fn(&LAct) -> bool| self.hits.iter().find(|h| f(&h.1)).map(|h| h.0); match self.grab {
         Some(Grab::Tabs(..)) => match (at(&|a| *a == LAct::Lyrics), at(&|a| *a == LAct::Queue)) { (Some(a), Some(b)) => (1.0 + (x - a.cx()) / (b.cx() - a.cx())).clamp(0.9, 2.1), _ => 1.0 },
         g => at(&|a| if g == Some(Grab::Seek) { matches!(a, LAct::V(Act::Seek(_))) } else { *a == LAct::Volume }).map_or(0.0, |q| ((x - q.x) / q.w).clamp(0.0, 1.0)) } }
-    pub fn new() -> Self { Lock { color: None, shape: Default::default(), clock: true, boxed: Boxed::Glass, face: false, big: Big::Off, wall: None, blur: None, art: None, old: None, swap: Fade::at(1.0), full: Fade::at(0.0), split: Spring::at(0.0), tab: 0, shown: 0, page: Fade::at(0.0), dot: Spring::at(0.0), spot: crate::drop::Knob::at(1.0), gone: vec![], rise: Spring::at(0.0), picked: None, menu: Fade::at(0.0), pop: Spring::at(0.0), cut: Default::default(), field: Default::default(), typed: 0.0, grab: None, knob: crate::drop::Knob::at(0.0), on: Grab::Volume, seek: None, outs: vec![], drift: 0.0, going: None, still: false, under: false, live: false, film: None, ui: Fade::at(1.0), out: Fade::at(1.0), say: Say::Hint, pw: String::new(), fails: 0, until: 0.0, trouble: None, asked: 0.0, ask_n: 0, shake: Fade::at(0.0), card: std::array::from_fn(|_| Spring::at(0.0)), order: [0, 3, 4, 5, 1, 2, 7, 6], fold: Spring::at(0.0), raw: None, count: 0, place: [Place { y: 0.0, s: 1.0, a: 0.0, strip: None, free: false }; CARDS], slide: std::array::from_fn(|_| Spring::at(0.0)), moved: false, ask: Spring::at(0.0), seen: (0, false, 0.0), hits: vec![], name: String::new(), avatar: None, font: (Fam::Round, 700), volume: 0.5, unlocking: false, first: true } }
-    pub fn reset(&mut self) { let (w, b, a, n, f, v, art) = (self.wall.take(), self.blur.take(), self.avatar.take(), std::mem::take(&mut self.name), self.font, self.volume, self.art.take()); *self = Lock { wall: w, blur: b, avatar: a, name: n, font: f, volume: v, art, color: self.color, shape: self.shape, clock: self.clock, boxed: self.boxed, ..Lock::new() }; }
+    pub fn new() -> Self { Lock { color: None, shape: Default::default(), clock: true, boxed: Boxed::Glass, face: false, big: Big::Off, wall: None, blur: None, art: None, old: None, swap: Fade::at(1.0), full: Fade::at(0.0), split: Spring::at(0.0), tab: 0, shown: 0, page: Fade::at(0.0), dot: Spring::at(0.0), spot: crate::drop::Knob::at(1.0), gone: vec![], rise: Spring::at(0.0), picked: None, menu: Fade::at(0.0), pop: Spring::at(0.0), cut: Default::default(), field: Default::default(), typed: 0.0, grab: None, knob: crate::drop::Knob::at(0.0), on: Grab::Volume, seek: None, outs: vec![], drift: 0.0, going: None, still: false, under: false, live: false, film: None, ui: Fade::at(1.0), out: Fade::at(1.0), say: Say::Hint, pw: String::new(), fails: 0, until: 0.0, trouble: None, asked: 0.0, ask_n: 0, shake: Fade::at(0.0), card: std::array::from_fn(|_| Spring::at(0.0)), order: [0, 3, 4, 5, 1, 2, 7, 6], fold: Spring::at(0.0), raw: None, count: 0, place: [Place { y: 0.0, s: 1.0, a: 0.0, strip: None, free: false }; CARDS], slide: std::array::from_fn(|_| Spring::at(0.0)), moved: false, ask: Spring::at(0.0), lyric: Spring::at(0.0), info: true, seen: (0, false, 0.0), hits: vec![], name: String::new(), avatar: None, font: (Fam::Round, 700), volume: 0.5, unlocking: false, first: true } }
+    pub fn reset(&mut self) { let (w, b, a, n, f, v, art) = (self.wall.take(), self.blur.take(), self.avatar.take(), std::mem::take(&mut self.name), self.font, self.volume, self.art.take()); *self = Lock { wall: w, blur: b, avatar: a, name: n, font: f, volume: v, art, color: self.color, shape: self.shape, clock: self.clock, boxed: self.boxed, info: self.info, ..Lock::new() }; }
     pub fn show_art(&mut self, on: bool) { if on && self.art.is_none() { return; } if on { self.full.go(1.0, 216.0, 0.0) } else { self.full.go(0.0, 165.0, 0.0); self.menu.go(0.0, 100.0, 0.0); self.side(0); } }
     /// lyrics (1), queue (2), or the picture alone (0). Between the two pages the old one goes in 65 ms, the new one comes in 65 ms, and the white dot slides over
     pub fn side(&mut self, t: u8) {
@@ -108,7 +111,8 @@ impl Lock {
     pub fn set_queue(&mut self, old: Vec<Next>, new: &[Next]) { self.picked = None; let n = new.first().and_then(|k| old.iter().position(|o| o.title == k.title)).unwrap_or(0); if n > 0 { self.gone = old.into_iter().take(n).collect(); self.rise = Spring::at(n as f64); self.rise.go(0.0, SLIDE); } }
     pub fn set_art(&mut self, b: Option<Bmp>) { self.old = std::mem::replace(&mut self.art, b); self.swap = Fade::at(0.0); self.swap.go(1.0, 433.0, 0.0); if self.art.is_none() && self.full.to > 0.0 { self.show_art(false); } }
     /// after a Face ID match the scene waits for the green tick (`hold` ms)
-    pub fn unlock(&mut self, hold: f64) { self.unlocking = true; self.pw.clear(); self.ui.go(0.0, 140.0, hold); self.out.go(0.0, 320.0, 60.0 + hold); }
+    /// a soft fade in place, as on the Mac: the clock is gone after 0.18 s, the picture after 0.2 s
+    pub fn unlock(&mut self, hold: f64) { self.unlocking = true; self.pw.clear(); self.ui.go(0.0, 180.0, hold); self.out.go(0.0, 200.0, hold); }
     pub fn close_big(&mut self, now: f64, page: bool) { if self.big.scanning() { self.big = Big::Out(now, self.big.face(now), page); } }
     /// the big face, drawn with the island's unit
     pub fn draw_big(&self, p: &Pen, m: &Model, cx: f32, top: f32, u: f32) {
@@ -125,7 +129,7 @@ impl Lock {
         let x = (self.raw.map_or(self.fold.to, |r| r.0) + notches).clamp(-3.0, hi + 3.0); self.raw = (x < 0.0 || x > hi).then_some((x, now)); self.fold.go(stretch(x, hi, 0.6), WHEEL);
     }
     pub fn read(&self, id: u32, now: f64) -> bool { self.seen.0 == id && self.seen.1 && now - self.seen.2 > 0.8 }
-    fn tall(&self, i: usize, w: f32, h: f32) -> f32 { let row = 0.058 * h; match i { 0 => 4.95 * 0.164 * wide(w, h) / 9.4, 3 => row * (1.0 + self.ask.x as f32), _ => row } }
+    fn tall(&self, i: usize, w: f32, h: f32) -> f32 { let row = 0.058 * h; match i { 0 => (4.95 + SUNG * self.lyric.x as f32) * 0.164 * wide(w, h) / 9.4, 3 => row * (1.0 + self.ask.x as f32), _ => row } }
     fn stand(&mut self, w: f32, h: f32) {
         let was = self.place; let c: Vec<_> = self.order.iter().map(|&i| (self.tall(i, w, h), self.card[i].x as f32)).collect(); let p = places(&c, self.fold.x as f32, 0.016 * h, 0.81 * h, 0.164 * wide(w, h) / 360.0);
         for (n, &i) in self.order.iter().enumerate() { self.place[i] = p[n]; if self.moved && was[i].a > 0.0 { let d = (was[i].y - p[n].y) as f64; self.slide[i] = Spring::at(d); self.slide[i].go(0.0, WHEEL); } self.place[i].y += self.slide[i].x as f32; } self.moved = false;
@@ -158,6 +162,8 @@ impl Lock {
         if let Some((_, t)) = self.raw { on = true; if m.now - t > 0.14 { self.raw = None; self.fold.go(self.fold.to.clamp(0.0, n as f64), WHEEL); } } on |= self.fold.step(dt);
         let o = order(m); if o != self.order { self.order = o; self.moved = !self.first; on = true; if o[0] == 3 && self.fold.to >= n as f64 && n > 0 { self.fold.go(n as f64 - 1.0, WHEEL); } }
         let k = (m.asks.first().map_or(0, |a| a.id), m.ready); if k != (self.seen.0, self.seen.1) { self.seen = (k.0, k.1, m.now); }
+        // the song line: its room stays while the song has words, so the card does not jump between two lines
+        let l = (!m.lines.is_empty() && m.media.is_some()) as u8 as f64; if self.first { self.lyric = Spring::at(l); } else if self.lyric.to != l { self.lyric.go_auto(l); } on |= self.lyric.step(dt);
         for s in &mut self.slide { on |= s.step(dt); } let a = if m.asks.is_empty() { 0.0 } else if m.ready { 2.2 } else { 0.9 }; if self.first { self.ask = Spring::at(a); } else if self.ask.to != a { self.ask.go_auto(a); } on |= self.ask.step(dt);
         self.first = false; on
     }
@@ -179,7 +185,7 @@ impl Lock {
     /// nothing about the picture changes: the compositor can take it over
     pub fn settled(&self) -> bool { self.full.x >= 1.0 && self.out.x >= 1.0 && self.ui.x >= 1.0 && self.old.is_none() && self.art.is_some() && self.split.x == self.split.to }
     pub fn draw(&mut self, p: &Pen, m: &Model, w: f32, h: f32) {
-        let s = r(0.0, 0.0, w, h); let k = self.out.x as f32; self.hits.clear(); let full = self.full.x as f32; let ui = self.ui.x as f32 * k;
+        let s = r(0.0, 0.0, w, h); let k = self.out.x as f32; self.hits.clear(); let full = self.full.x as f32; let ui = (self.ui.x as f32).min(k);
         if !self.live && (full < 1.0 || k < 1.0) { match self.film.as_ref().map(|f| &f.0).or(self.wall.as_ref()) { Some(b) => p.image(b, s, 0.0, k), None => p.rr(s, 0.0, BLACK.a(k)) } }
         if full > 0.0 {
             // the picture is 1.5 screens wide; the split layout slides it left by a quarter screen
@@ -218,7 +224,7 @@ impl Lock {
         // status row
         p.layer(full, 0.0, show(1), || {
         let px = 0.0155 * h; let mut it: Vec<(u32, String, &str)> = vec![];
-        if let Some((n, ac)) = m.battery { it.push((if ac { 0xE83E } else { 0xE83F }, format!("{n}%"), if ac { "Plugged in" } else { "" })); }
+        if !self.info { return; }
         if let Some(n) = m.mouse { it.push((0xE962, format!("{n}%"), tr("Mouse"))); }
         if let Some(x) = &m.weather { if let Some(a) = x.aqi { it.push((0xE81E, format!("AQI {a}"), match a { 0..=50 => tr("Good"), 51..=100 => tr("Moderate"), 101..=150 => tr("Sensitive"), 151..=200 => tr("Unhealthy"), _ => tr("Very bad") })); } it.push((match x.code { 0 | 1 => 0xE706, 51.. => 0xEB42, _ => 0xE753 }, format!("{:.0}°C", x.temp), tr(&x.text))); it.push((0xED39, x.sunset.clone(), "")); }
         let wd = |i: &(u32, String, &str)| px * 1.7 + p.g.text_w(&i.1, Fam::Text, px, 700) + if i.2.is_empty() { 0.0 } else { px * 0.45 + p.g.text_w(i.2, Fam::Text, px * 0.82, 500) }; let gap = px * 1.5; while it.len() > 1 && it.iter().map(|i| wd(i) + gap).sum::<f32>() - gap > 0.96 * w { it.pop(); } let all: f32 = it.iter().map(|i| wd(i)).sum::<f32>() + gap * it.len().saturating_sub(1) as f32; let (mut x, y) = ((w - all) / 2.0, 0.277 * h);
@@ -235,7 +241,10 @@ impl Lock {
             let pl = self.place[i]; if pl.a <= 0.003 { continue; } let ch = self.tall(i, w, h); let q = r(x, pl.y, cw, ch); let mut mine = vec![]; let hits_ = &mut mine; // a new one stands still; the cards above it, drawn later, rise and uncover it
             let mut card = || p.scaled(pl.s, w / 2.0, pl.y, || {
                 if i == 0 {
-                    material::paint(p, q, 1.0 * u, material::Kind::Card, if p.glass.is_some() { pl.a } else { 1.0 }); let mut hv = vec![]; p.layer(q, 1.0 * u, 1.0, || { let mut ui = Ui { page: None, p, m, u, hits: &mut hv, hover: None, note: None, age: 9999.0 }; ui.draw(View::Player, q); });
+                    material::paint(p, q, 1.0 * u, material::Kind::Card, if p.glass.is_some() { pl.a } else { 1.0 }); let mut hv = vec![]; p.layer(q, 1.0 * u, 1.0, || { let mut ui = Ui { page: None, p, m, u, hits: &mut hv, hover: None, note: None, age: 9999.0 }; ui.draw(View::Player, r(q.x, q.y, q.w, 4.95 * u));
+                        // the line that is sung now, below the buttons
+                        let on = self.lyric.x as f32; let line = m.media.as_ref().and_then(|k| m.line_at(k.pos_at(m.now))).map(|i| m.lines[i].text.trim()).filter(|s| !s.is_empty());
+                        if let Some(s) = line.filter(|_| on > 0.01) { let y = q.y + (4.95 + 0.22) * u; p.icon(0xE8D6, q.x + 1.0 * u, y, 0.36 * u, WHITE.a(0.7 * on)); t(s, q.x + 1.45 * u, y, q.w - 2.3 * u, 0.42 * u, 600, Al::L, WHITE.a(0.92 * on)); } });
                     // the cover opens the artwork page here; only on the island it opens the music app
                     hits_.extend(hv.into_iter().filter(|h| !matches!(h.act, Act::Lyrics | Act::Output | Act::OpenMusic)).map(|h| (h.q, LAct::V(h.act)))); hits_.push((r(q.x, q.y, q.w, 2.3 * u), LAct::Artwork)); hits_.push((r(q.x, q.y + 3.2 * u, 2.0 * u, 1.7 * u), LAct::Lyrics)); hits_.push((r(q.x + q.w - 2.0 * u, q.y + 3.2 * u, 2.0 * u, 1.7 * u), LAct::Out));
                 } else if i > 2 {
@@ -264,6 +273,15 @@ impl Lock {
         *p.frost.borrow_mut() = None; // the island is drawn with the same pen, and it is black
         let n = self.count; let hid = (self.fold.x as f32 - n as f32 + 1.0).clamp(0.0, 1.0); if n > 0 && hid > 0.3 { let a = (hid - 0.3) / 0.7; let s = if lang::zh() { format!("{n} 个实时活动") } else { format!("{n} Live {}", if n == 1 { "Activity" } else { "Activities" }) }; let px = 0.0155 * h; let tw = p.g.text_w(&s, Fam::Text, px, 500); let (x, y) = ((w - tw) / 2.0 + px * 0.45, 0.8 * h); p.dot(x - px * 0.75, y, px * 0.2, WHITE.a(a)); t(&s, x, y, tw + 4.0, px, 500, Al::L, WHITE.a(a)); }
         });
+        // top right, as on the Mac: what the keyboard types, and the battery with its number
+        p.layer(full, 0.0, show(1), || {
+            let (px, y) = (0.0135 * h, 0.0165 * h); let mut x = w - 0.0125 * h;
+            if let Some((n, ac)) = m.battery {
+                let (bw, bh) = (px * 2.05, px * 1.05); x -= px * 0.16; p.rr(r(x, y - bh * 0.18, px * 0.13, bh * 0.36), px * 0.06, WHITE.a(0.55)); x -= bw + px * 0.05; let q = r(x, y - bh / 2.0, bw, bh);
+                let c = if ac { GREEN } else if n <= 20 { RED } else { WHITE }; p.rr(q, bh * 0.32, WHITE.a(0.4)); p.clip(r(q.x, q.y, q.w * n as f32 / 100.0, q.h), || p.rr(q, bh * 0.32, c.a(0.95))); p.text(&n.to_string(), r(q.x, q.y - px * 0.5, q.w, q.h + px), Fam::Text, px * 0.8, 700, Al::M, C(0.08, 0.08, 0.1, 1.0)); x -= px * 0.75;
+            }
+            x -= px * 0.95; p.icon(0xE765, x + px * 0.45, y, px * 1.15, WHITE); let s = crate::sys::typing(); let tw = p.g.text_w(&s, Fam::Text, px, 600); x -= px * 0.4 + tw; t(&s, x, y + 1.0, tw + 3.0, px, 600, Al::L, BLACK.a(0.25)); t(&s, x, y, tw + 3.0, px, 600, Al::L, WHITE);
+        });
         // you
         let (cx, cy, rr) = (w / 2.0, 0.873 * h, 0.0265 * h); let sh = (self.shake.x * std::f64::consts::TAU * 3.0).sin() as f32 * self.shake.x as f32 * 0.012 * h;
         p.layer(full, 0.0, show(2), || { p.dot(cx, cy, rr, WHITE.a(0.25)); if let Some(a) = &self.avatar { p.image(a, r(cx - rr, cy - rr, rr * 2.0, rr * 2.0), rr, 1.0) } else { p.icon(0xE77B, cx, cy, rr, WHITE) } });
@@ -273,7 +291,7 @@ impl Lock {
         let hint = |s: &str| { let g = field.as_ref(); let b = g.map_or(0.0, |g| g.bright); if b > 0.0 { for (dx, dy) in [(0.0, 1.5), (-1.0, 0.5), (1.0, 0.5)] { t(s, dx, y - 0.006 * h + dy, w, px, 600, Al::M, BLACK.a(0.3 * b)); } } tinted(s, y - 0.006 * h, px, 600, g.map_or(WHITE, |g| if b > 0.3 { WHITE } else { g.date })) };
         p.layer(full, 0.0, show(4), || match self.say {
             Say::Entry | Say::Checking | Say::Wrong => {
-                let glass = self.boxed == Boxed::Glass; let q = r((cx - bw / 2.0).round() + sh, (y - 0.0165 * h).round(), bw, bh); let rad = q.h / 2.0; let real = if let Some(d) = field.as_ref().filter(|_| glass) { let q = r(q.x - PAD, q.y - PAD, bw + 2.0 * PAD, bh + 2.0 * PAD); self.lay(p, d, q, q, s); p.rr(r(q.x + PAD, q.y + PAD, bw, bh), rad, BLACK.a(0.36 * d.bright)); true } else { false }; if real {} else if let (Boxed::Glass | Boxed::Frosted, Some(b)) = (self.boxed, &self.blur) { p.layer(q, rad, 1.0, || p.image(b, s, 0.0, 1.0)); }
+                let glass = self.boxed == Boxed::Glass; let q = r((cx - bw / 2.0).round() + sh, (y - 0.0165 * h).round(), bw, bh); let rad = q.h / 2.0; let real = if let Some(d) = field.as_ref().filter(|_| glass) { let q = r(q.x - PAD, q.y - PAD, bw + 2.0 * PAD, bh + 2.0 * PAD); self.lay(p, d, q, q, s); p.rr(r(q.x + PAD, q.y + PAD, bw, bh), rad, C::rgb(0x2C2C30).a(0.34 + 0.2 * d.bright)); true } else { false }; if real {} else if let (Boxed::Glass | Boxed::Frosted, Some(b)) = (self.boxed, &self.blur) { p.layer(q, rad, 1.0, || p.image(b, s, 0.0, 1.0)); }
                 match self.boxed { _ if real => {} Boxed::Glass => { p.rr(q, rad, BLACK.a(0.14)); p.grad(q, rad, &[(0.0, WHITE.a(0.14)), (1.0, WHITE.a(0.05))], false) } Boxed::Frosted => p.rr(q, rad, WHITE.a(0.19)), Boxed::Clear => p.rr(q, rad, WHITE.a(0.1)), Boxed::Dark => p.rr(q, rad, BLACK.a(0.5)) } if self.boxed != Boxed::Dark && !real { p.stroke_rr(q, rad, WHITE.a(0.34), 1.0); }
                 // as on the Mac: from the left, behind a caret
                 let x = q.x + rad * 0.8; let d = q.h * 0.3; let left = (self.until - m.now).max(0.0).ceil(); let wait = left > 0.0; let n = self.pw.chars().count().min(if wait { 14 } else { 18 }); for i in 0..n { p.dot(x + (i as f32 + 0.4) * d, q.cy(), d * 0.34, WHITE); }

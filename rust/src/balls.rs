@@ -1,15 +1,15 @@
-//! The small balls beside the island: a second live activity on the left, recording, a third one, a notification and the
-//! camera / microphone dot on the right. They bud out through a neck of liquid and sink back. From the first PlayIsland
+//! The small balls beside the island: a second live activity on the left, recording, a third one and a notification
+//! on the right. They bud out through a neck of liquid and sink back. From the first PlayIsland
 //! (MOTION_SPEC.md, "Old island animations"). Lengths are in P, x is measured from the middle of the island.
 use crate::{anim::{self, *}, gfx::*, material, model::*, views::*};
 use E::*;
-pub const BALL: f64 = 0.92;
-const GAP: f64 = 0.42;
+pub const BALL: f64 = 1.0;
+const GAP: f64 = 0.26;
 const REACH: f64 = GAP * 0.98;
 /// the room for all the balls of one side
-pub const SIDE: f32 = (GAP + 4.0 * BALL + 3.0 * GAP * 0.6) as f32;
+pub const SIDE: f32 = (3.0 * (GAP + BALL)) as f32;
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Dot { Live(Live), Toast, Mic }
+pub enum Dot { Live(Live), Toast }
 /// the left ball: springs, so it can turn round at any moment
 #[derive(Default)]
 struct Liquid { what: Option<Live>, on: bool, x: f64, v: f64, s: f64, sv: f64, w: f64, wv: f64, neck: bool, hide: bool, clear: f64 }
@@ -60,7 +60,7 @@ impl Side {
     }
 }
 #[derive(Default)]
-pub struct Balls { left: Liquid, right: [Side; 4], bump: f64 }
+pub struct Balls { left: Liquid, right: [Side; 3], bump: f64 }
 impl Balls {
     /// `half` is where the island is going, `edge` where its side is now
     pub fn step(&mut self, dt: f64, m: &Model, v: View, half: f64, edge: f64) -> bool {
@@ -70,10 +70,10 @@ impl Balls {
         if c == Some(Live::Rec) { std::mem::swap(&mut l, &mut third); } // beside the recording the second one stands on the right
         // a ball that is already out stays on its side
         if let Some(k) = self.left.what.filter(|k| !self.left.hide && o.contains(k)) { l = Some(k); third = o.iter().find(|x| **x != k).copied(); }
-        let toast = (m.toast.is_some() && c.is_some() && !page).then_some(Dot::Toast); let mic = (m.private.is_some() && v != View::Idle && v != View::Lock).then_some(Dot::Mic);
+        let toast = (m.toast.is_some() && c.is_some() && !page).then_some(Dot::Toast);
         let mut on = self.left.step(dt, -edge, half, l); let mut to = half + GAP + BALL / 2.0; let mut e = edge;
-        for (i, w) in [rec, third.map(Dot::Live), toast, mic].into_iter().enumerate() {
-            let was = self.right[i].out; on |= self.right[i].step(dt, edge, to, w, i); if w.is_some() { to += BALL + GAP * 0.6; } if i == 0 && self.right[0].out { e = self.right[0].pos() + BALL / 2.0; }
+        for (i, w) in [rec, third.map(Dot::Live), toast].into_iter().enumerate() {
+            let was = self.right[i].out; on |= self.right[i].step(dt, edge, to, w, i); if w.is_some() { to += BALL + GAP; } if i == 0 && self.right[0].out { e = self.right[0].pos() + BALL / 2.0; }
             if i == 2 && was && !self.right[2].out { self.bump = 0.001; }
         }
         let _ = e; if self.bump > 0.0 { self.bump += dt * 1000.0; if self.bump > 900.0 { self.bump = 0.0; } on = true; } on
@@ -108,6 +108,7 @@ fn ball(p: &Pen, m: &Model, d: Dot, x: f32, y: f32, u: f32, s: (f32, f32), a: f3
     let rad = BALL as f32 / 2.0 * u; p.turned(0.0, s.0, s.1, x, y, || material::paint(p, r(x - rad, y - rad, rad * 2.0, rad * 2.0), rad, material::Kind::Island, a));
     let a = a * ia; if a <= 0.0 { return; } let k = s.0.min(s.1) * is; let z = rad * 2.0 * k; let pic = |b: &Bmp, f: f32| p.image(b, r(x - z * f / 2.0, y - z * f / 2.0, z * f, z * f), z * f / 2.0, a);
     match d {
+        Dot::Live(Live::Rec) if m.voice => p.icon(0xE720, x, y, 0.46 * u * k, RED.a(a * pulse(m.now))),
         Dot::Live(Live::Rec) => p.dot(x, y, 0.15 * u * k, RED.a(a * pulse(m.now))),
         Dot::Live(Live::Media) => match &m.art { Some(b) => pic(b, 0.84), None => p.icon(0xE8D6, x, y, 0.42 * u * k, WHITE.a(a)) },
         Dot::Live(Live::Ai) => logo(p, m.agent().map_or("claude", |g| &g.id), x, y, 0.46 * u * k, a, 0.0),
@@ -115,7 +116,7 @@ fn ball(p: &Pen, m: &Model, d: Dot, x: f32, y: f32, u: f32, s: (f32, f32), a: f3
         Dot::Live(Live::Timer) => p.icon(0xE916, x, y, 0.5 * u * k, ORANGE.a(a)),
         Dot::Live(Live::Prog) => if let Some(g) = m.prog() { crate::live::ring(p, x, y, 0.56 * u * k, g.shown(m.now), C::rgb(0x34C759).a(a), m.now) },
         Dot::Toast => { let z = 0.62 * u * k; crate::notes::tile(p, m, &m.toast_app, r(x - z / 2.0, y - z / 2.0, z, z), 0.24, a) }
-        Dot::Mic => if let Some((c, _)) = m.private { p.dot(x, y, 0.13 * u * k, c.a(a)) },
+
     }
 }
 /// the recording dot: full, down to 35 % and back
@@ -142,7 +143,7 @@ mod tests {
     }
     #[test] fn recording_and_a_third_one_stand_on_the_right_without_touching() {
         let mut m = Model::default(); for k in [&[Live::Rec][..], &[Live::Rec, Live::Media], &[Live::Rec, Live::Media, Live::Ai], &[Live::Rec, Live::Media, Live::Ai, Live::Timer]] { m.track(k); } let mut b = Balls::default(); assert!(!run(&mut b, &m, View::Timer, 3.43, 2.0));
-        assert_eq!(b.left.what, Some(Live::Ai)); assert_eq!(b.right[1].what, Some(Dot::Live(Live::Media))); assert!(b.right[1].pos() - b.right[0].pos() > BALL); assert!(b.right[0].pos() - BALL / 2.0 - 3.43 > 0.4);
+        assert_eq!(b.left.what, Some(Live::Ai)); assert_eq!(b.right[1].what, Some(Dot::Live(Live::Media))); assert!(b.right[1].pos() - b.right[0].pos() > BALL); assert!((b.right[0].pos() - BALL / 2.0 - 3.43 - GAP).abs() < 0.001);
         assert!(!run(&mut b, &m, View::Player, 4.7, 2.0)); assert!(!b.left.on && b.right.iter().all(|s| s.what.is_none()));
     }
 }

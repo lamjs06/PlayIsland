@@ -372,11 +372,13 @@ partial class SettingsUi
         new[] { "Liquid Glass", "" }, new[] { "White", "#FFFFFF" }, new[] { "Pink", "#FF7AB8" }, new[] { "Orange", "#FFA24D" },
         new[] { "Yellow", "#FFD95A" }, new[] { "Green", "#63E68C" }, new[] { "Blue", "#64BCFF" }, new[] { "Purple", "#BC94FF" } };
 
-    public static void Run(string version, bool updates = false)
+    public static void Run(string version, string page = null)
     {
         var app = new Application();
         var ui = new SettingsUi(); ui.version = version; ui.Build(); ui.Welcome();
-        if (updates) { ui.ShowPage("general"); ui.win.ContentRendered += delegate { ui.updText.BringIntoView(); }; }   // from the message on the island
+        if (page == "ask") ui.ShowPage("a-ask"); if (page == "updates") { ui.ShowPage("general"); ui.win.ContentRendered += delegate { ui.updText.BringIntoView(); }; }   // from the message on the island
+        // the welcome closed half way: the island is there all the same
+        ui.win.Closed += delegate { if (ui.tour != null && !Sys.Off && !Sys.Running()) Sys.StartLock(); };
         app.Run(ui.win);
     }
 
@@ -717,7 +719,7 @@ partial class SettingsUi
 
     void LoadStyle()
     {
-        style = new Dictionary<string, object> { { "font", "Rounded" }, { "weight", "SemiBold" }, { "color", "Glass" }, { "box", "Frosted" } };
+        style = new Dictionary<string, object> { { "font", "Rounded" }, { "weight", "SemiBold" }, { "color", "Glass" }, { "box", "Liquid Glass" } };
         if (File.Exists(Sys.P("style.json")))
             try
             {
@@ -882,7 +884,7 @@ partial class SettingsUi
         Clocks(); pName.Text = Name();
         switch (S("box"))
         {
-            case "Liquid Glass": pBox.Background = Br("#46FFFFFF"); pBox.BorderThickness = new Thickness(0); break;
+            case "Liquid Glass": pBox.Background = Br("#8C3A3A3E"); pBox.BorderThickness = new Thickness(0); break;
             case "Clear": pBox.Background = Brushes.Transparent; pBox.BorderBrush = Br("#AAFFFFFF"); pBox.BorderThickness = new Thickness(1); break;
             case "Dark": pBox.Background = Br("#A0000000"); pBox.BorderThickness = new Thickness(0); break;
             default: pBox.Background = Br("#50FFFFFF"); pBox.BorderThickness = new Thickness(0); break;
@@ -953,7 +955,7 @@ partial class SettingsUi
         var shapes = new StackPanel { Orientation = Orientation.Horizontal };
         foreach (string k in new[] { "island", "notch" })
         {
-            string v = k; var r = new RadioButton { Style = (Style)Res("Pill"), GroupName = "shape", Content = Lang.T(k == "island" ? "Floating pill" : "Notch"), IsChecked = (S("shape") == "island") == (k == "island") };
+            string v = k; var r = new RadioButton { Style = (Style)Res("Pill"), GroupName = "shape", Content = Lang.T(k == "island" ? "Floating pill" : "Notch"), IsChecked = (S("shape") != "notch") == (k == "island") };
             r.Checked += delegate { style["shape"] = v; Save(); ShowIsland(prevH, prevY); if (!Sys.Off && Sys.Running()) { Sys.StopLock(); Sys.StartLock(); } }; shapes.Children.Add(r);
         }
         AddRow(c, "Home page", null, Btn("Edit", () => { if (!Sys.Running()) { Say("Start PlayIsland first"); return; } Asked("editHome"); }));

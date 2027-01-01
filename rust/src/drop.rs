@@ -55,9 +55,11 @@ impl Pen<'_> {
         if a < 1.0 { self.layer(q, rad, 1.0 - a, || draw()); } match hole() { Ok(m) => self.masked(&m, all, draw), Err(_) => draw() }
     } }
     /// what `draw` draws, seen through a drop of glass: the edge bends it, the middle makes it a little larger. `k`: how strong, `split`: how much further green and blue are bent than red
-    pub fn bent(&self, q: R, rad: f32, k: f32, split: f32, draw: impl FnOnce(&Pen)) { unsafe {
-        let Ok(list) = self.recorded(draw) else { return }; let (reach, n) = (depth(q.w, q.h, rad) * k, 2.0f32); let (mw, mh) = (((q.w / n).ceil() as u32 + 4).min(900), ((q.h / n).ceil() as u32 + 4).min(500));
-        let px = bend(mw, mh, n, q.w, q.h, rad); let show = || -> windows::core::Result<()> {
+    pub fn bent(&self, q: R, rad: f32, k: f32, split: f32, draw: impl FnOnce(&Pen)) { self.warped(q, depth(q.w, q.h, rad) * k, split, |mw, mh, n| bend(mw, mh, n, q.w, q.h, rad), draw) }
+    /// the same with a glass of another shape: `map` says for each point where it looks, `reach` pixels at most
+    pub fn warped(&self, q: R, reach: f32, split: f32, map: impl FnOnce(u32, u32, f32) -> Vec<u8>, draw: impl FnOnce(&Pen)) { unsafe {
+        let Ok(list) = self.recorded(draw) else { return }; let n = (q.w / 890.0).max(q.h / 490.0).max(2.0); let (mw, mh) = ((q.w / n).ceil() as u32 + 4, (q.h / n).ceil() as u32 + 4);
+        let px = map(mw, mh, n); let show = || -> windows::core::Result<()> {
             let map = self.g.pixels_bmp(self.c, mw, mh, &px)?; let t = self.c.CreateEffect(&CLSID_D2D12DAffineTransform)?; t.SetInput(0, &map, true);
             let m = [n, 0.0, 0.0, n, q.x - 2.0 * n, q.y - 2.0 * n]; t.SetValue(D2D1_2DAFFINETRANSFORM_PROP_TRANSFORM_MATRIX.0 as u32, D2D1_PROPERTY_TYPE_MATRIX_3X2, &m.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>())?;
             t.SetValue(D2D1_2DAFFINETRANSFORM_PROP_BORDER_MODE.0 as u32, D2D1_PROPERTY_TYPE_ENUM, &(D2D1_BORDER_MODE_HARD.0 as u32).to_le_bytes())?;

@@ -207,7 +207,7 @@ const ROWS: usize = 4;
 const REM: f32 = 1.35;
 /// "20:00" in seconds of the day; without a choice, or with nonsense, eight in the evening
 pub fn duo_time(s: Option<&str>) -> i64 { s.and_then(|s| { let (h, m) = s.split_once(':')?; let (h, m): (i64, i64) = (h.parse().ok()?, m.parse().ok()?); ((0..24).contains(&h) && (0..60).contains(&m)).then_some(h * 3600 + m * 60) }).unwrap_or(20 * 3600) }
-fn hms(s: i64) -> String { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) }
+pub fn hms(s: i64) -> String { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) }
 /// the same without seconds, for the lock screen: it only draws again once a minute
 pub fn hm(s: i64) -> String { let (h, m) = (s / 3600, s / 60 % 60); if lang::zh() { if h > 0 { format!("{h}时{m}分") } else { format!("{m} 分钟") } } else if h > 0 { format!("{h}h {m}m") } else { format!("{m} min") } }
 fn long(s: &str) -> bool { s.chars().map(|c| if c as u32 > 0x2E80 { 0.42 } else { 0.22 }).sum::<f32>() > 7.0 }
@@ -216,6 +216,8 @@ impl Ui<'_, '_> {
     /// Pip looks over the lower edge at the left end, on the right how long the day still is
     pub(crate) fn duo(&self, q: R) { let (u, p) = (self.u, self.p); let Some(s) = self.m.duo() else { return }; p.layer(q, q.h / 2.0, 1.0, || crate::pip::show(p, self.m, q.x + 0.95 * u, q.y + q.h - 0.36 * u, 1.02 * u, crate::pip::Mood::of(self.m), 0.0)); self.label(&hms(s), q.x + q.w - self.end(q), q.cy(), 0.42, crate::pip::INK); }
     pub(crate) fn duo_page(&mut self, q: R) { let Some(s) = self.m.duo() else { return }; let t = hms(s); self.heading(q, crate::pip::PIP, crate::pip::BODY, "Duolingo", &if lang::zh() { format!("今天还剩 {t}") } else { format!("{t} left today") }); self.choices(q, &[(Act::DuoOpen, tr("Open"), crate::pip::INK), (Act::DuoDone, tr("Done today"), WHITE)]); }
+    /// a phone wants to send something with Quick Share. Its PIN stands on the phone too, so you know it is the right one
+    pub(crate) fn offer_page(&mut self, q: R) { let Some((who, pin)) = &self.m.offer else { return }; let s = if lang::zh() { format!("想用快速分享发送 · PIN {pin}") } else { format!("Quick Share · PIN {pin}") }; self.heading(q, 0xE72D, C::rgb(0x409CFF), who, &s); self.choices(q, &[(Act::Take(true), tr("Accept"), C::rgb(0x0A84FF)), (Act::Take(false), tr("Decline"), WHITE)]); }
     /// the choices as buttons of one size, the usual one at the right end and in colour
     pub(crate) fn choices(&mut self, q: R, v: &[(Act, &str, C)]) {
         let u = self.u; let (e, g, h) = (EDGE * u, 0.24 * u, u); let n = v.len() as f32; let w = (q.w - 2.0 * e - g * (n - 1.0)) / n;

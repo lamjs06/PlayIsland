@@ -130,11 +130,14 @@ pub fn small_thread(name: &str, f: impl FnOnce() + Send + 'static) { let n = nam
 pub fn unix() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64()) }
 pub fn local_offset() -> i64 { use windows::Win32::System::Time::*; let mut t = TIME_ZONE_INFORMATION::default(); let k = unsafe { GetTimeZoneInformation(&mut t) }; -60 * (t.Bias + if k == 2 { t.DaylightBias } else { t.StandardBias }) as i64 }
 pub fn open(target: &str) { unsafe { windows::Win32::UI::Shell::ShellExecuteW(None, w!("open"), &HSTRING::from(target), None, None, windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL); } }
+/// the parts of Windows for films and for the camera light; the "N" editions do not have them
+pub fn has_media() -> bool { static H: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); *H.get_or_init(|| unsafe { use windows::Win32::System::LibraryLoader::*; let ok = [w!("mfplat.dll"), w!("mfsensorgroup.dll")].into_iter().all(|n| LoadLibraryExW(n, None, LOAD_LIBRARY_SEARCH_SYSTEM32).is_ok()); if !ok { log("Windows has no media parts here: no film wallpaper and no camera dot"); } ok }) }
 pub fn hidden(cmd: &mut std::process::Command) -> &mut std::process::Command { use std::os::windows::process::CommandExt; cmd.creation_flags(0x0800_0000) }
-pub fn http(url: &str) -> std::result::Result<String, Option<u16>> {
+pub fn http(url: &str) -> std::result::Result<String, Option<u16>> { http_bytes(url).and_then(|b| String::from_utf8(b).map_err(|_| None)) }
+pub fn http_bytes(url: &str) -> std::result::Result<Vec<u8>, Option<u16>> {
     static A: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
     match A.get_or_init(|| ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(10)).user_agent(concat!("PlayIsland/", env!("CARGO_PKG_VERSION"))).build()).get(url).call() {
-        Ok(r) => { use std::io::Read; let mut s = String::new(); r.into_reader().take(8 << 20).read_to_string(&mut s).map_err(|_| None)?; Ok(s) }
+        Ok(r) => { use std::io::Read; let mut s = vec![]; r.into_reader().take(8 << 20).read_to_end(&mut s).map_err(|_| None)?; Ok(s) }
         Err(ureq::Error::Status(c, _)) => Err(Some(c)), Err(_) => Err(None),
     }
 }

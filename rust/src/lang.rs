@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 static ZH: AtomicBool = AtomicBool::new(false);
 pub fn zh() -> bool { ZH.load(Relaxed) }
 /// "lang" of style.json, set by the welcome tour and Settings; without it the language of Windows
-pub fn set(style: &serde_json::Value) { ZH.store(match style["lang"].as_str() { Some(l) => l == "zh", None => matches!(unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() }, 0x0804 | 0x1004) }, Relaxed); }
+pub fn set(style: &serde_json::Value) { ZH.store(match style["lang"].as_str() { Some(l) => l == "zh", None => matches!(unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() }, 0x0804 | 0x1004) && std::path::Path::new(&std::env::var("SystemRoot").unwrap_or_default()).join("System32\\zh-CN\\user32.dll.mui").exists() }, Relaxed); } // Chinese can be wanted without being installed: then Windows shows English, and its windows have no Chinese letters
 pub fn tr(s: &str) -> &str { if zh() { han(s).unwrap_or(s) } else { s } }
 /// a step of an agent: "Read notes.txt". Its own words stay as they are
 pub fn step(s: &str) -> String {
@@ -21,7 +21,7 @@ pub fn date(mo: u32, d: u32) -> String { if zh() { format!("{mo}月{d}日") } el
 pub fn date2(mo: u32, d: u32) -> String { if zh() { date(mo, d) } else { format!("{d} {}", month(mo)) } }
 /// "Thu 24 Dec"
 pub fn full(wd: usize, mo: u32, d: u32) -> String { if zh() { format!("{} {}", date(mo, d), day(wd)) } else { format!("{} {}", day(wd), date2(mo, d)) } }
-fn han(s: &str) -> Option<&'static str> { Some(match s {
+pub fn han(s: &str) -> Option<&'static str> { Some(match s {
     // calls, music
     "Incoming" => "来电", "Ended" => "已结束", "Call ended" => "通话已结束", "Nothing playing" => "未在播放", "No synced lyrics for this song" => "这首歌没有同步歌词", "Playing Next" => "接下来播放", "Continue Playing" => "继续播放", "Open the music app" => "打开音乐应用",
     // agents and progress
@@ -55,8 +55,26 @@ fn han(s: &str) -> Option<&'static str> { Some(match s {
     "Good" => "优", "Moderate" => "良", "Sensitive" => "轻度污染", "Unhealthy" => "中度污染", "Very bad" => "重度污染", "Checking…" => "正在验证…", "Enter Password" => "输入密码", "Wrong password" => "密码错误", "Password file cannot be read" => "无法读取密码文件", "Password file is damaged" => "密码文件已损坏", "Press any key to open" => "按任意键打开", "Enter Password, or click the island for Face ID" => "输入密码，或点按灵动岛使用面容 ID", "Looking for your face…" => "正在识别面容…",
     "Not recognised. Click the island to try again, or type your password" => "无法识别。点按灵动岛重试，或输入密码", "Mostly clear" => "大致晴朗", "Partly cloudy" => "局部多云", "Cloudy" => "多云", "Drizzle" => "毛毛雨", "Fog" => "雾", "Rain" => "雨", "Snow" => "雪", "Storm" => "雷暴",
     // messages
-    "Caps On" => "大写开", "Caps Off" => "大写关", "Numbers" => "数字", "Arrows" => "方向键", "Shortcuts" => "快捷键", "Touchpad on" => "触控板开", "Touchpad off" => "触控板关", "Camera On" => "摄像头开", "Camera Off" => "摄像头关", "Mic On" => "麦克风开", "Mic Off" => "麦克风关", "Copied" => "已拷贝", "Silent" => "静音", "Ring" => "响铃",
-    "Quiet" => "安静", "Balance" => "均衡", "Performance" => "性能", "Extreme" => "极致", "Custom" => "自定义", "Aurora" => "极光", "Purple" => "紫色", "Blue" => "蓝色", "Cyan" => "青色", "Orange" => "橙色", "Light" => "灯光", "Low Battery" => "电量不足", "Mouse Battery" => "鼠标电量", "Back online" => "已联网", "No internet" => "无网络",
+    "The key was not accepted" => "密钥无效",
+    "The free limit is used up. Try later" => "免费额度已用完，请稍后再试",
+    "This model does not answer. Look in Settings" => "此模型没有回答，请查看设置",
+    "The AI has a problem now. Try later" => "AI 暂时出错，请稍后再试",
+    "The AI on this PC is not running" => "这台电脑上的 AI 没有运行",
+    "The address must begin with https://" => "地址必须以 https:// 开头",
+    "The key is missing. Look in Settings" => "缺少密钥，请查看设置",
+    "No answer" => "没有回答",
+    "No connection" => "没有网络连接",
+    "Choose an AI in Settings" => "请在设置中选择 AI",
+    "Ask anything" => "随便问",
+    "Open Settings" => "打开设置",
+    "Choose your city in Settings first" => "请先在设置中选择城市",
+    "This place was not found" => "没有找到这个地点",
+    "This time is over" => "这个时间已过",
+    "Reminders are off in Settings" => "提醒已在设置中关闭",
+    "Reminders" => "提醒事项",
+    "Here" => "这里",
+    "Settings" => "设置", "Quick note" => "快速备忘", "Listening" => "正在聆听", "I did not hear anything" => "没有听到内容", "Turn on online speech recognition in Windows" => "请在 Windows 中打开在线语音识别", "Windows could not listen" => "Windows 无法聆听", "Ask AI" => "问问 Claude", "Thinking" => "正在思考", "Return sends it to Claude with your own account" => "按回车键，用你自己的账户发送给 Claude", "Install Claude Code to ask from here" => "请先安装 Claude Code", "No answer. Is Claude Code signed in?" => "没有回应。Claude Code 登录了吗？", "No microphone" => "没有麦克风", "Accept" => "接受", "Decline" => "拒绝", "Arrows" => "方向键", "Online" => "已联网", "Offline" => "无网络", "Power" => "性能", "Copied" => "已拷贝", "Silent" => "静音", "Ring" => "响铃",
+    "Quiet" => "安静", "Balance" => "均衡", "Performance" => "性能", "Extreme" => "极致", "Custom" => "自定义", "Aurora" => "极光", "Purple" => "紫色", "Blue" => "蓝色", "Cyan" => "青色", "Orange" => "橙色", "Light" => "灯光", 
     "Position your face in the circle" => "将面部置于圆圈内", "Move your head slowly up, right, down and left to complete the circle" => "缓慢地向上、右、下、左转动头部，完成圆圈", "Face ID is set up" => "面容 ID 已设置", "Face ID could not be set up" => "无法设置面容 ID",
     _ => return None }) }
 /// Chinese words for a time become the English ones that the reminder reader knows: "明天下午3点开会" is " tomorrow  15:00 开会". None = a day it cannot name

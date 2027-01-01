@@ -4,14 +4,14 @@
 pub enum E { Lin, /// about 2 % overshoot
     Spring, /// about 5 % overshoot
     Pop, /// no overshoot, soft landing
-    Out, Soft, InOut, In }
+    Out, Soft, In }
 pub type K = (f64, f64, E);
 fn osc(t: f64, z: f64) -> f64 { let w = 10.0; let d = w * (1.0f64 - z * z).sqrt(); 1.0 - (-z * w * t).exp() * ((d * t).cos() + z * w / d * (d * t).sin()) }
 pub fn ease(e: E, t: f64) -> f64 {
     let t = t.clamp(0.0, 1.0);
     match e {
         E::Lin => t, E::Spring => osc(t, 0.82), E::Pop => osc(t, 0.7), E::Out => { let w = 8.0; (1.0 - (1.0 + w * t) * (-w * t).exp()) / (1.0 - 9.0 * (-8.0f64).exp()) }
-        E::Soft => 0.5 - 0.5 * (std::f64::consts::PI * t).cos(), E::In => t * t * t, E::InOut => if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (2.0 - 2.0 * t).powi(3) / 2.0 },
+        E::Soft => 0.5 - 0.5 * (std::f64::consts::PI * t).cos(), E::In => t * t * t,
     }
 }
 pub fn at(ms: f64, k: &[K]) -> f64 {

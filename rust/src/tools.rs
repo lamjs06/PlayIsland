@@ -78,6 +78,11 @@ impl Care {
 pub const LANGS: [(&str, &str); 24] = [("en", "English"), ("zh-CN", "简体中文"), ("ms", "Melayu"), ("de", "Deutsch"), ("zh-TW", "繁體中文"), ("ja", "日本語"), ("ko", "한국어"), ("id", "Indonesia"), ("th", "ไทย"), ("vi", "Tiếng Việt"), ("ta", "தமிழ்"), ("hi", "हिन्दी"), ("ar", "العربية"), ("fr", "Français"), ("es", "Español"), ("it", "Italiano"), ("pt", "Português"), ("nl", "Nederlands"), ("pl", "Polski"), ("ru", "Русский"), ("uk", "Українська"), ("tr", "Türkçe"), ("sv", "Svenska"), ("tl", "Filipino")];
 pub fn lang_name(c: &str) -> &str { LANGS.iter().find(|l| l.0 == c).or_else(|| LANGS.iter().find(|l| l.0.split('-').next() == c.split('-').next())).map_or(c, |l| l.1) }
 #[derive(Clone, Default)]
+pub struct Asked { pub q: Edit, pub out: String, pub why: &'static str, pub busy: bool, pub n: u32, /// the question that is answered; what the ball heard so far; the questions and answers before
+    pub said: String, pub words: String, pub past: Vec<(String, String)>, /// since when this step shows
+    pub since: f64, /// the small cards below the answer, the map of one, and how tall the card is on this screen
+    pub cards: Vec<crate::brain::Card>, pub map: Option<Bmp>, pub tall: f32 }
+#[derive(Default)]
 pub struct Trans { pub from: Edit, pub to: String, pub out: String, /// the language it was in
     pub src: String, pub busy: bool, pub bad: bool, pub pick: bool, /// what was selected in another program
     pub got: Option<Got>, pub n: u32, /// a copy that belongs to us, until then
@@ -111,7 +116,9 @@ pub const PAGE: f32 = 1.05;
 pub struct Tools { /// how large pages are, 1 = as the pill
     pub zoom: f32, pub home: Vec<Set>, /// "Always show lyrics" is on
     pub sing: bool, /// what the settings turned off
-    pub off: Vec<&'static str>, pub msg: Option<Msg>, pub draft: Edit, pub sent: Option<(f64, bool)>, pub notes: Edit, /// notes.dat cannot be read or written now
+    pub ask: Asked, /// a quick note, why there are no spoken words in it, and the turn of the glass ball
+    pub quick: Edit, pub mute_why: &'static str, pub heard: u32, /// the ball writes a quick note, not a question
+    pub for_note: bool, pub pins: Vec<usize>, pub off: Vec<&'static str>, pub msg: Option<Msg>, pub draft: Edit, pub sent: Option<(f64, bool)>, pub notes: Edit, /// notes.dat cannot be read or written now
     pub shut: bool, pub scroll: f32, pub stats: [Stat; 6], pub show: [K; 2], pub care: Care, pub tr: Trans, pub prompt: Prompt, pub wipe: Wipe, pub ocr: String, /// it is shown and copied as Markdown
     pub md: bool, /// the drops of the sets of choices, and the one the mouse holds
     pub segs: [Knob; 5], /// what the clipboard page lets through (0 = everything), and how many cards it has moved on
@@ -125,7 +132,7 @@ pub struct Tools { /// how large pages are, 1 = as the pill
     pub got: Vec<PathBuf>, /// the day the lesson of Duolingo was done, and the day it was announced
     pub duo_done: i64, pub duo_told: i64, /// the keyboard is here
     pub typing: bool }
-impl Default for Tools { fn default() -> Self { Tools { zoom: 1.0, sing: false, md: false, segs: Default::default(), sort: 0, roll: Spring::at(0.0), picked: vec![], shelf: Spring::at(0.0), tap: None, zone_at: -9.0, zone_was: None, held: None, home: vec![(W::Player, 1.0)], off: vec![], msg: None, draft: Edit::default(), sent: None, notes: Edit::default(), shut: false, scroll: 0.0, stats: Default::default(), show: [K::Cpu, K::Ram], care: Care::default(), tr: Trans { to: "en".into(), ..Default::default() }, prompt: Prompt { wpm: 140, ..Default::default() }, wipe: Wipe { keys: true, mouse: false, black: false, secs: 30, end: None }, ocr: String::new(), remove: Default::default(), ocr_wait: 0.0, ocr_n: 0, reading: false, len: [25, 5], rest: false, zone: None, file: None, thumb: None, got: vec![], duo_done: 0, duo_told: 0, typing: false } } }
+impl Default for Tools { fn default() -> Self { Tools { quick: Default::default(), mute_why: "", heard: 0, for_note: false, ask: Default::default(), pins: vec![], zoom: 1.0, sing: false, md: false, segs: Default::default(), sort: 0, roll: Spring::at(0.0), picked: vec![], shelf: Spring::at(0.0), tap: None, zone_at: -9.0, zone_was: None, held: None, home: vec![(W::Player, 1.0)], off: vec![], msg: None, draft: Edit::default(), sent: None, notes: Edit::default(), shut: false, scroll: 0.0, stats: Default::default(), show: [K::Cpu, K::Ram], care: Care::default(), tr: Trans { to: "en".into(), ..Default::default() }, prompt: Prompt { wpm: 140, ..Default::default() }, wipe: Wipe { keys: true, mouse: false, black: false, secs: 30, end: None }, ocr: String::new(), remove: Default::default(), ocr_wait: 0.0, ocr_n: 0, reading: false, len: [25, 5], rest: false, zone: None, file: None, thumb: None, got: vec![], duo_done: 0, duo_told: 0, typing: false } } }
 impl Tools {
     pub fn has(&self, k: &str) -> bool { !self.off.contains(&k) }
     pub fn save(&self) -> Value { json!({ "wpm": self.prompt.wpm, "to": self.tr.to, "len": self.len, "md": self.md, "care": self.care.on, "hold": self.care.hold, "past": self.care.past.iter().map(|(d, n)| [*d, n[0] as i64, n[1] as i64, n[2] as i64]).collect::<Vec<_>>(), "done": self.care.done, "duo": [self.duo_done, self.duo_told], "day": self.care.day, "show": self.show.iter().map(|k| KINDS.iter().position(|x| x == k)).collect::<Vec<_>>() }) }
@@ -194,7 +201,7 @@ pub fn zones(m: &Model) -> Vec<(usize, &'static str, &'static str)> { let mut v 
 impl Ui<'_, '_> {
     pub(crate) fn chip(&mut self, x: f32, cy: f32, s: &str, a: Act, on: Option<C>) -> f32 { let w = self.cap_w(0, s); self.cap(r(x, cy - 0.5 * TALL * self.u, w, TALL * self.u), a, 0, s, on.map_or(GREYS, tinted)); w }
     /// text over many lines in `q`, from `up` further down; with the caret when the keyboard is here
-    fn field(&mut self, e: &Edit, q: R, k: f32, hint: &str, caret: Option<C>, up: f32, act: Act) {
+    pub(crate) fn field(&mut self, e: &Edit, q: R, k: f32, hint: &str, caret: Option<C>, up: f32, act: Act) {
         let (u, p) = (self.u, self.p); let px = k * u; if e.s.is_empty() { p.para(hint, q, Fam::Text, px, 400, Al::L, GREY); }
         if let Some(l) = p.g.layout(&e.s, Fam::Text, px, 400, q.w, true) { let mut c = (0.0, 0.0, px * 1.2); unsafe { let mut h = Default::default(); let _ = l.HitTestTextPosition(e.utf16(), false, &mut c.0, &mut c.1, &mut h); let h: windows::Win32::Graphics::DirectWrite::DWRITE_HIT_TEST_METRICS = h; if h.height > 0.0 { c.2 = h.height; } }
             // the line you write stays in sight
@@ -226,9 +233,10 @@ impl Ui<'_, '_> {
     pub(crate) fn file(&self, f: &std::path::Path, q: R) { match self.m.icons.get(f.to_string_lossy().as_ref()) { Some(Some(b)) => self.p.image(b, q, 0.0, 1.0), _ => self.mark(if f.is_dir() { 0xE8B7 } else { 0xE8A5 }, q.cx(), q.cy(), q.w, 0.9) } }
     /// switches on top, below them the tools with their names
     pub(crate) fn tiles_page(&mut self, q: R) {
-        let (u, m, p) = (self.u, self.m, self.p); let top = q.inset(EDGE * u); let (g, h) = (0.2 * u, 1.5 * u); let w = (top.w - 3.0 * g) / 4.0; let state = |on: bool| tr(if on { "On" } else { "Off" });
-        // four controls of one kind, as in the Control Center: glass, and white with a coloured sign when on
-        for (i, (act, sign, on, name, sub)) in [(Act::Awake, 0xE706, m.awake.map(|_| ON), "Awake", state(m.awake.is_some())), (Act::Record, crate::signs::RECORD, m.rec.map(|_| C::rgb(0xD70015)), if m.rec.is_some() { "Stop" } else { "Record" }, if m.rec.is_some() { "" } else { state(false) }), (Act::Lock, 0xE72E, None, "Lock", ""), (Act::EditHome, crate::signs::SQUARES, None, "Edit", "")].into_iter().enumerate() {
+        let (u, m, p) = (self.u, self.m, self.p); let top = q.inset(EDGE * u); let (g, h) = (0.2 * u, 1.5 * u); let w = (top.w - 4.0 * g - 2.0 * h) / 3.0; let state = |on: bool| tr(if on { "On" } else { "Off" });
+        // three controls of one kind and two round ones, edit and settings, as in the Control Center: glass, and white with a coloured sign when on
+        for (i, (act, sign, on, name, sub)) in [(Act::Awake, 0xE706, m.awake.map(|_| ON), "Awake", state(m.awake.is_some())), (Act::Record, crate::signs::RECORD, m.rec.map(|_| C::rgb(0xD70015)), if m.rec.is_some() { "Stop" } else { "Record" }, if m.rec.is_some() { "" } else { state(false) }), (Act::Lock, 0xE72E, None, "Lock", ""), (Act::EditHome, crate::signs::SQUARES, None, "Edit", ""), (Act::Settings, 0xE713, None, "Settings", "")].into_iter().enumerate() {
+            if i > 2 { self.button(top.x + top.w - h / 2.0 - (4 - i) as f32 * (h + g), top.y + h / 2.0, h / 2.0, act, sign, WHITE.a(0.15), WHITE); continue; }
             self.glass(r(top.x + i as f32 * (w + g), top.y, w, h), act, on.map_or(WHITE.a(0.15), |_| WHITE.a(0.92)), Face { sign, word: tr(name).into(), size: 0.0, fg: on.unwrap_or(WHITE), sub: Some(sub) });
         }
         let v = tiles(m); let n = v.len().min(5).max(3); let d = ICON * u; let step = top.w / n as f32;

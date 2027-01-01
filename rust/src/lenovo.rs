@@ -28,7 +28,8 @@ pub fn start() {
 fn utility(k: u32) {
     match k {
         16 => { let (from, to) = next_rate(); std::thread::sleep(Duration::from_millis(400)); note(Note::Refresh(from, to)) }   // the switch blacks the screen for a moment
-        12 | 13 => note(Note::Cam(k == 12)), 2 | 3 => note(Note::FnLock(k == 3)), 32..=37 => { let n = light().map_or(k as u8 - 31, |l| l.0); note(Note::Light(n)) } _ => {}
+        // the event names the new profile; asked right now, the keyboard can still name the old one
+        12 | 13 => note(Note::Cam(k == 12)), 2 | 3 => note(Note::FnLock(k == 3)), 32..=37 => note(Note::Light(k as u8 - 31)), _ => {}
     }
 }
 // ---- refresh rate of the main screen ----
@@ -62,6 +63,8 @@ fn ask(op: u8, v: u8) -> Option<u8> {
 /// profile 1-6 and brightness 0-9
 pub fn light() -> Option<(u8, u8)> { let n = ask(0xCA, 0)?; (1..=6).contains(&n).then_some(())?; Some((n, ask(0xCD, 0)?.min(9))) }
 pub fn set_light(v: u8) { small_thread("light", move || { ask(0xCE, v.min(9)); }); }
+/// the same switch as Fn + Space, but straight to one of the six
+pub fn set_profile(n: u8) { small_thread("light", move || { if (1..=6).contains(&n) && ask(0xC8, n).is_none() { log("keyboard light: the profile was not taken"); } }); }
 /// `--keys`: what this PC answers, changes nothing
 pub fn probe() { let r: std::collections::BTreeSet<u32> = (0..).map_while(|i| mode(ENUM_DISPLAY_SETTINGS_MODE(i))).map(|d| d.dmDisplayFrequency).collect(); log(&format!("now {:?} Hz, rates {r:?}, light {:?}", mode(ENUM_CURRENT_SETTINGS).map(|d| d.dmDisplayFrequency), light())); start(); std::thread::sleep(Duration::from_secs(3)); }
 #[cfg(test)]

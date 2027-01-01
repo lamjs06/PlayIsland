@@ -4,7 +4,7 @@
 #[derive(Clone, Copy, Debug)]
 pub struct Kind { pub response: f64, pub damping: f64 }
 /// anything that gets bigger: about 3 % overshoot
-pub const GROW: Kind = Kind { response: 0.39, damping: 0.75 };
+pub const GROW: Kind = Kind { response: 0.32, damping: 0.75 };
 /// anything that gets smaller: no overshoot
 pub const COLLAPSE: Kind = Kind { response: 0.30, damping: 1.0 };
 /// lyric lines and lock screen slides

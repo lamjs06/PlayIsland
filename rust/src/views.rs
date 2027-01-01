@@ -9,7 +9,11 @@ pub enum View { Idle, /// small facts while nothing runs
     /// the sound mode of the earbuds, and what has a battery
     Buds, Power, ProgX, ProgDone, ProgDoneX, TimerX, TimerSet, /// Face ID setup, grown out of the island
     Enroll, /// something waits for a click, and its small pages: a reminder that is due, a program that hangs, a new reminder, a code for the phone
-    Need, Due, Hung, Remind, Qr, /// the tools: a notification that is open, the places for a dragged file, then one page each
+    Need, Due, Offer, /// the pinned tools
+    Row, /// a question to Claude
+    Ask, /// a quick note, pulled down out of the pill; the glass ball that listens; a voice recording
+    Quick, Orb, Memo, /// Claude thinks; the answer hangs below the island
+    Think, Answer, Hung, Remind, Qr, /// the tools: a notification that is open, the places for a dragged file, then one page each
     Msg, Drop, Prompt, Wipe, Trans, Notes, Breathe, Ocr, Stats, Remove, /// a break for the eyes, the back or a glass of water is due
     Pause }
 /// the sets of choices with a sliding drop of glass
@@ -18,11 +22,15 @@ pub enum Seg { /// plain text or Markdown
     Text, Focus, Secs, Lang, /// what the clipboard page lets through
     Clips }
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Act { Prev, Toggle, Next, Shuffle, Repeat, Seek(f32), Volume, Lyrics, Output, Tab(View), Close, OpenAgent, Mute, Hang, Answer, Decline, OpenCall, NewEvent, Month(i32), Day(i64), TimerSet(u32), TimerPause, TimerStop, Awake, Record, Lock, Settings, KbLight(f32), Ear(f32), /// a tap on a side ball, the minute ruler
+pub enum Act { Prev, Toggle, Next, Shuffle, Repeat, Seek(f32), Volume, Lyrics, Output, Tab(View), Close, OpenAgent, Mute, Hang, Answer, Decline, OpenCall, NewEvent, Month(i32), Day(i64), TimerSet(u32), TimerPause, TimerStop, Awake, Record, Voice, Lock, Settings, KbLight(f32), KbPage(u8), Ear(f32), /// a tap on a side ball, the minute ruler
     Ball(Live), Ruler, TrayItem(usize), TrayShare, TrayClear, /// the shelf: open a file, take one off, choose all, a strip comes to the front
     TrayOpen(usize), TrayOff(usize), TrayAll, TrayRoll(usize), Clip(usize), /// a thin strip beside the cards: it comes to the front
-    ClipRoll(usize), ClipClear, Pin(usize), ClipOpen(usize), ClipQr(usize), Done, Later, Forget(usize), Wait, End, OpenMusic, OpenMsg, Field, Send, Zone(usize), EditHome, Scan, /// one of a set of choices
-    Pick(Seg, usize), PPlay, PBack, PStop, PSet, PPaste, PFile, PSpeed(i32), WipeKind(usize), WipeGo, TTo(usize), TPick, TCopy, TUse, NCopy, Care(usize), CareOn(usize), CareNext, CareHold, CareLater, OCopy, OTrans, Stat(usize), /// the Uninstall page: choose (a folder?), end what runs, end it by force, do it, leave it, put it back, open the bin, open Installed apps
+    ClipRoll(usize), ClipClear, Pin(usize), ClipOpen(usize), ClipQr(usize), Done, Later, /// Quick Share: take what the phone sends?
+    Take(bool), Forget(usize), Wait, End, OpenMusic, OpenMsg, Field, Send, Zone(usize), EditHome, Scan, /// one of a set of choices
+    Pick(Seg, usize), PPlay, PBack, PStop, PSet, PPaste, PFile, PSpeed(i32), WipeKind(usize), WipeGo, TTo(usize), TPick, TCopy, TUse, NCopy, ACopy, /// the microphone of a quick note; the glass ball
+    Mic, Orb, /// the answer: close it, write another question
+    Shut, Write, /// Settings, to choose an AI; a small card of the answer; who made the map
+    AiSet, CardGo(usize), Osm, Care(usize), CareOn(usize), CareNext, CareHold, CareLater, OCopy, OTrans, Stat(usize), /// the Uninstall page: choose (a folder?), end what runs, end it by force, do it, leave it, put it back, open the bin, open Installed apps
     DuoOpen, DuoDone, RmPick(bool), RmEnd, RmForce, RmGo, RmNew, RmBack, RmBin, RmList }
 impl Act { /// a button that swells and can be pulled. A slider, a set of choices and what can be dragged away have a motion of their own
     pub fn pulls(self) -> bool { !matches!(self, Act::Pick(..) | Act::Seek(_) | Act::Volume | Act::KbLight(_) | Act::Ear(_) | Act::Ruler | Act::TrayItem(_) | Act::TrayOpen(_) | Act::Zone(_) | Act::Field) } }
@@ -32,9 +40,13 @@ pub const EDGE: f32 = 0.6;
 /// a pill keeps its icon left of it and its value right of it. Pages and tall messages ignore it: equal margins look better there
 pub const CAM: f32 = 0.45;
 /// about how wide a text of size `k` is, in P (the sizes are known before there is a font)
-pub fn em(s: &str, k: f32) -> f32 { s.chars().map(|c| if c as u32 > 0x2E80 { 1.02 } else { 0.6 }).sum::<f32>() * k }
-/// the width of a pill of height `h` whose text, and `more` beside it, stands right of the camera
-pub fn trail(s: &str, k: f32, h: f32, more: f32) -> f32 { 2.0 * (CAM + em(s, k) + 0.28 * h + 0.12 + more) }
+pub fn em(s: &str, k: f32) -> f32 { s.chars().map(|c| if c as u32 > 0x2E80 { 1.02 } else if c == ':' { 0.3 } else { 0.6 }).sum::<f32>() * k }
+/// the width of a pill of height `h` whose text starts at `from`, right of the camera
+pub fn trail(s: &str, k: f32, h: f32, from: f32) -> f32 { 2.0 * (from + em(s, k) + 0.28 * h + 0.12) }
+/// the camera / microphone dot: right of the camera, always in the same place, as on the Mac. And where words can start beside it
+pub const DOT: f32 = 1.04;
+pub const PAST: f32 = 1.32;
+
 /// how many files of the shelf stand in front
 pub const FILES: usize = 4;
 /// how far the files can move on
@@ -80,12 +92,12 @@ pub fn neat(s: &str) -> &str { let mut s = s; while let Some(i) = s.rfind(['(', 
 pub struct Hit { pub q: R, pub act: Act }
 impl View {
     pub const ALL: &'static [View] = &[View::Idle, View::Glance, View::Music, View::Agent, View::Timer, View::Prog, View::Rec, View::Call, View::Note, View::Home, View::Player, View::Lyrics, View::Agents, View::Calendar, View::Tray, View::Grid, View::CallCard, View::Clips, View::Lock, View::Keys, View::Buds, View::Power, View::ProgX, View::ProgDone, View::ProgDoneX, View::TimerX, View::TimerSet, View::Enroll,
-        View::Duo, View::DuoX, View::Need, View::Due, View::Hung, View::Remind, View::Qr, View::Msg, View::Drop, View::Prompt, View::Wipe, View::Trans, View::Notes, View::Breathe, View::Ocr, View::Stats, View::Remove, View::Pause];
+        View::Duo, View::DuoX, View::Need, View::Due, View::Offer, View::Row, View::Quick, View::Orb, View::Memo, View::Ask, View::Think, View::Answer, View::Hung, View::Remind, View::Qr, View::Msg, View::Drop, View::Prompt, View::Wipe, View::Trans, View::Notes, View::Breathe, View::Ocr, View::Stats, View::Remove, View::Pause];
     /// a small pill that may slide away while a window is under it; messages, questions and pages stay
     pub fn rests(self) -> bool { matches!(self, View::Idle | View::Glance | View::Music | View::Agent | View::Timer | View::Prog | View::Rec | View::Call | View::Duo) }
     pub fn big(self) -> bool { self.tool() || matches!(self, View::Home | View::Player | View::Lyrics | View::Agents | View::Calendar | View::Tray | View::Clips | View::Grid | View::Buds | View::Power | View::CallCard) }
     /// small pages: they open like a pill, but close when the mouse leaves
-    pub fn page(self) -> bool { matches!(self, View::Keys | View::ProgX | View::ProgDoneX | View::TimerX | View::TimerSet | View::Due | View::Hung | View::Remind | View::Qr | View::Pause | View::DuoX) }
+    pub fn page(self) -> bool { matches!(self, View::Keys | View::ProgX | View::ProgDoneX | View::TimerX | View::TimerSet | View::Due | View::Offer | View::Row | View::Quick | View::Orb | View::Memo | View::Ask | View::Think | View::Answer | View::Hung | View::Remind | View::Qr | View::Pause | View::DuoX) }
     /// the pages of the tab bar have lighter buttons, as the Control Center
     pub fn light(self) -> bool { matches!(self, View::Grid | View::Home | View::Player | View::Clips | View::Tray | View::Buds | View::Power) }
     /// its bottom can be glass: every page, large or small
@@ -97,24 +109,34 @@ impl View {
     /// a page you came to from Tools
     pub fn deep(self) -> bool { self != View::Grid && self.tabs() && tab_of(self) == 1 }
     pub fn tool(self) -> bool { matches!(self, View::Msg | View::Drop | View::Prompt | View::Wipe | View::Trans | View::Notes | View::Breathe | View::Ocr | View::Stats | View::Remove) }
+    /// the steps of a question to Claude and what belongs to them: very clear glass, and they stay until you do something else
+    pub fn siri(self) -> bool { matches!(self, View::Ask | View::Quick | View::Orb | View::Think | View::Answer) }
     /// how much larger than the pill's own scale it is drawn: a large page has to be read. Pills and the small pages keep the scale they were made for
     pub fn zoom(self, m: &Model) -> f32 { match self { View::Note => m.note.as_ref().map_or(1.0, |n| n.n.zoom(m)), v if v.big() && v != View::CallCard || v == View::ProgDone && m.x.file.is_some() => m.x.zoom, _ => 1.0 } }
     /// width, height, radius in P
     pub fn size(self, m: &Model) -> (f32, f32, f32) { let (z, k) = (self.base(m), self.zoom(m)); (z.0 * k, z.1 * k, z.2 * k) }
+    /// a second activity stands beside this pill as a ball, so the pill makes itself short
+    fn paired(self, m: &Model) -> bool { m.fold.is_none() && self.live().map_or(false, |k| m.order().iter().any(|o| *o != k)) }
     /// without the zoom, for what is laid out inside
     pub fn base(self, m: &Model) -> (f32, f32, f32) { if let Some(z) = crate::tools::size(self, m) { return z; }
+        let dot = m.private.is_some(); let least = if self.paired(m) && !dot { 2.85 } else { 4.4 }; let from = if dot { PAST } else { CAM };
+        // a sign and a time
+        let time = |s: &str| { let w = trail(s, 0.42, 1.0, from).max(least); (if dot { w } else { w.min(PILL) }, 1.0, 0.5) };
         match self {
-            View::Idle => (1.95, 1.0, 0.5),
-            View::Music if m.sings() => ((m.sung.w + SING_PAD).clamp(4.4, SING), 1.0, 0.5), View::Music | View::Prog | View::Glance => (4.4, 1.0, 0.5), View::Duo => (5.2, 1.0, 0.5), View::DuoX => (9.45, 3.4, 1.05), View::Timer | View::ProgDone => (6.86, 1.0, 0.5), View::Rec => (4.85, 1.0, 0.5), View::Agent => match m.agent().map(|a| a.work) { None | Some(Work::Working) => (4.4, 1.0, 0.5), Some(w) => (trail(tr(if w == Work::Approval { "Approve" } else { "Answer" }), 0.42, 1.15, 0.0).max(4.4), 1.15, 0.5) },
-            View::TimerX => (9.45, 1.9, 0.95), View::ProgX | View::ProgDoneX => (9.45, 1.9, 1.05), View::TimerSet => (10.6, 4.0, 1.2), View::Call => (if m.the_call().map_or(false, |c| c.phase == Phase::Ringing) { trail(tr("Incoming"), 0.42, 1.0, 0.0).max(4.4) } else { 4.4 }, 1.0, 0.5),
-            View::Note => { let (w, h) = m.note.as_ref().map_or((1.95, 1.0), |n| n.n.size()); (w, h, (h / 2.0).min(1.05)) }
+            // the dot stands outside the pill at rest, so the pill grows around it
+            View::Idle => (if m.notch { crate::island::NOTCH } else if dot { 3.05 } else { 1.95 }, 1.0, 0.5),
+            View::Music if m.sings() => ((m.sung.w + SING_PAD).clamp(4.4, SING), 1.0, 0.5), View::Music | View::Prog => (least, 1.0, 0.5), View::Glance => (if dot { 5.8 } else { 4.4 }, 1.0, 0.5), View::Duo => time(&crate::needs::hms(m.duo().unwrap_or(0))), View::DuoX => (9.45, 3.4, 1.05), View::ProgDone => (4.4, 1.0, 0.5),
+            View::Timer => time(&if m.timer_done.is_some() { tr("Done").to_string() } else { mmss(m.timer_left().unwrap_or(0.0).ceil()) }), View::Rec if m.voice => (4.1, 1.0, 0.5), View::Rec => time(&mmss(m.now - m.rec.unwrap_or(m.now))),
+            View::Agent => match m.agent() { None => (least, 1.0, 0.5), Some(a) if a.work == Work::Working => time(&a.tokens.map_or_else(|| mmss(m.now - a.since), short_count)), Some(a) => (trail(tr(if a.work == Work::Approval { "Approve" } else { "Answer" }), 0.42, 1.0, from).max(4.4), 1.0, 0.5) },
+            View::TimerX => (9.45, 1.9, 0.95), View::ProgX | View::ProgDoneX => (9.45, 1.9, 1.05), View::TimerSet => (10.6, 4.0, 1.2), View::Call => m.the_call().map_or((4.4, 1.0, 0.5), |c| match c.phase { Phase::Ringing => (trail(tr("Incoming"), 0.42, 1.0, from).max(4.4), 1.0, 0.5), Phase::Active => time(&mmss(m.now - c.since)), Phase::Ended => time(tr("Ended")) }),
+            View::Note => { let (w, h) = m.note.as_ref().map_or((1.95, 1.0), |n| n.n.size(dot)); (w, h, (h / 2.0).min(1.05)) }
             View::Player => (9.4, 4.95, 1.2), // the tabs are as wide as your Home, so a press does not move the edge away from the mouse
             View::Clips => (16.4, 5.75, 1.2), // three cards wide enough for the name of a program, and the strips beside them
             View::Tray => (if m.tray.is_empty() || m.drag { 9.4 } else { 16.4 }, if m.tray.is_empty() || m.drag { 4.4 } else { 5.7 }, 1.2),
             View::Buds | View::Power => (crate::tools::home_size(&m.x.home).0.clamp(9.4, 16.2), 4.95, 1.2),
             View::Lyrics => (9.4, 5.0, 1.2), View::Agents => (11.4, 5.2, 1.25), View::Calendar => (14.5, 8.1, 1.4),
-            View::CallCard => (7.85 + 1.65 * m.the_call().map_or(1, |c| call_buttons(c).len()) as f32, 2.4, 1.2), View::Lock => (4.4, 1.0, 0.5), View::Enroll => (11.85, 14.2, 1.55), View::Keys => (9.45, 2.4, 1.05),
-            View::Need => m.need_size(), View::Due => m.due_size(), View::Hung | View::Pause => (9.45, 3.4, 1.05), View::Remind => m.remind_size(), View::Qr => (6.2, 6.2, 1.2), _ => (9.4, 4.95, 1.2), // the tools have their own sizes
+            View::CallCard => (7.85 + 1.65 * m.the_call().map_or(1, |c| call_buttons(c).len()) as f32, 2.4, 1.2), View::Lock => (1.95, 1.0, 0.5), View::Enroll => (11.85, 14.2, 1.55), View::Keys => (9.45, 2.4, 1.05),
+            View::Quick => crate::quick::note_size(m, &m.x.quick.s), View::Ask => crate::quick::note_size(m, &m.x.ask.q.s), View::Think => crate::ask::THINK, View::Answer => (if m.notch { crate::island::NOTCH } else if dot { 3.05 } else { 1.95 }, 1.0, 0.5), View::Orb => crate::orb::SIZE, View::Memo => (8.1, 2.36, 1.18), View::Row => crate::quick::size(m), View::Need => m.need_size(), View::Due => m.due_size(), View::Hung | View::Pause | View::Offer => (9.45, 3.4, 1.05), View::Remind => m.remind_size(), View::Qr => (6.2, 6.2, 1.2), _ => (9.4, 4.95, 1.2), // the tools have their own sizes
         }
     }
 }
@@ -261,7 +283,6 @@ impl Ui<'_, '_> {
         match v {
             View::Idle => {
                 if m.vpn { p.icon(0xEA18, q.x + q.h / 2.0, cy, 0.3 * u, GREEN); }
-                self.privacy(q);
             }
             View::Glance => self.glance(q),
             View::Music => { let k = Self::pop(self.age); let z = 0.62 * u; let (x, w) = (q.x + q.h / 2.0, q.x + q.w - self.end(q) - 0.575 * u); p.scaled(k, x, cy, || self.cover(r(x - z / 2.0, cy - z / 2.0, z, z), 0.17)); if m.sings() { self.sung(q); } wave(p, w, cy, u, 5, m, false); }
@@ -278,7 +299,7 @@ impl Ui<'_, '_> {
             View::Lyrics => self.lyrics(q), View::Agents => self.agents(q), View::Tray => self.tray(q), View::Clips => self.clips(q), View::Grid => self.tiles_page(q), View::Buds => self.ears_page(q), View::Power => self.power_page(q), View::CallCard => self.call(q),
             View::Calendar => { let c = q.inset(EDGE * u); let w = 6.0 * u; self.day(r(c.x, c.y, w, c.h), 5); let x = c.x + w + 0.9 * u; self.month(r(x, c.y, c.x + c.w - x, c.h)); }
             View::Lock => self.scan(q), View::Enroll => self.enroll(q), View::Keys => self.keys(q),
-            View::Duo => self.duo(q), View::DuoX => self.duo_page(q), View::Need => self.need(q), View::Due => self.due_page(q), View::Hung => self.hung_page(q), View::Remind => self.remind_page(q), View::Qr => self.qr_page(q), View::Pause => self.pause_page(q), v => self.tool(v, q),
+            View::Duo => self.duo(q), View::DuoX => self.duo_page(q), View::Need => self.need(q), View::Due => self.due_page(q), View::Offer => self.offer_page(q), View::Row => self.row_page(q), View::Quick => self.pull_page(q, true), View::Ask => self.pull_page(q, false), View::Think => self.think_page(q), View::Answer => {} View::Orb => self.hit(q, Act::Orb), View::Memo => self.memo_page(q), View::Hung => self.hung_page(q), View::Remind => self.remind_page(q), View::Qr => self.qr_page(q), View::Pause => self.pause_page(q), v => self.tool(v, q),
         }
     }
     /// cover with the flip of a song change: squeeze away, open blurred, sharpen
@@ -344,7 +365,7 @@ impl Ui<'_, '_> {
     /// one row: who, and what can be done. Everything round lies on the circle of the card's own ends
     fn call(&mut self, q: R) {
         let (u, m, p) = (self.u, self.m, self.p); let Some(c) = m.the_call() else { return }; let (d, e, cy) = (1.4 * u, 0.5 * u, q.cy()); let x = q.x + e;
-        p.dot(x + d / 2.0, cy, d / 2.0, if c.app.contains("WhatsApp") { C::rgb(0x25D366) } else { C::rgb(0x5865F2) }); p.icon(0xE717, x + d / 2.0, cy, 0.7 * u, WHITE);
+        p.dot(x + d / 2.0, cy, d / 2.0, if c.app.contains("WhatsApp") { C::rgb(0x25D366) } else if c.app == "Google Meet" { C::rgb(0x00AC47) } else { C::rgb(0x5865F2) }); p.icon(if c.app == "Google Meet" { 0xE714 } else { 0xE717 }, x + d / 2.0, cy, 0.7 * u, WHITE);
         let b = call_buttons(c); let x1 = q.x + q.w - e - (1.65 * b.len() as f32 - 0.25) * u; let tx = x + d + 0.35 * u; let w = x1 - 0.3 * u - tx;
         let s = match c.phase { Phase::Ringing => if lang::zh() { format!("{} 来电", c.app) } else { format!("{} call", c.app) }, Phase::Active => mmss(m.now - c.since), Phase::Ended => tr("Call ended").into() };
         self.t(&s, tx, cy - 0.33 * u, w, 0.42, 500, Al::L, GREY); self.t(if c.phase == Phase::Ringing && c.who.ends_with(" call") { tr("Incoming") } else { &c.who }, tx, cy + 0.27 * u, w, 0.52, 700, Al::L, WHITE);
@@ -385,7 +406,7 @@ impl Ui<'_, '_> {
         let k = r(q0.x, q0.y + q0.h - 1.0 * u, q0.w, 1.0 * u); p.squeezed(k, self.m.jelly(k), || { p.rr(k, 0.5 * u, WHITE.a(0.14 + 0.06 * self.lit(Act::NewEvent))); self.t(&format!("+  {}", tr("New event")), k.x, k.cy(), k.w, 0.43, 600, Al::M, WHITE); }); self.hit(k, Act::NewEvent);
     }
     /// the dot of the iPhone, two thirds along: an app uses the camera, the microphone, the screen or your location
-    fn privacy(&self, q: R) { if let Some((c, t)) = self.m.private { self.p.dot(q.x + 0.67 * q.w, q.cy(), 0.085 * self.u, c.a(((self.m.now - t) / 0.3).clamp(0.0, 1.0) as f32)); } }
+
     /// what you copied, the pinned ones first; a press copies it again. Every card is built the same: what it is, and below it the program it came from and when
     fn clips(&mut self, q: R) {
         let (u, m, p) = (self.u, self.m, self.p); let k = q.inset(EDGE * u);

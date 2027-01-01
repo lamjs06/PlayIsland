@@ -45,8 +45,9 @@ impl Ruler {
 pub enum Note {
     Volume(f32, bool), Brightness(f32), /// name, battery, connected
     Buds(String, Option<u8>, bool), /// earbuds switched: name, sound mode, battery
-    Hear(String, u8, Option<u8>), Battery(u8, Power), MouseLow(u8), Copied(Copied), Caps(bool), Num(bool), FnLock(bool), Touchpad(bool), Silent(bool), Cam(bool), Mic(bool), /// tile, name
-    Input(String, String), /// Wi-Fi or VPN, up, name
+    Hear(String, u8, Option<u8>), Battery(u8, Power), MouseLow(u8), Copied(Copied), Caps(bool), Num(bool), FnLock(bool), Touchpad(bool), Silent(bool), /// Do Not Disturb of Windows
+    Focus(bool), Cam(bool), Mic(bool), /// its short code
+    Input(String), /// Wi-Fi or VPN, up, name
     Net(bool, bool, String), /// the internet is there again, or gone although the PC is connected
     Online(bool), Mode(u32), /// from, to
     Refresh(u32, u32), Light(u8), Text(u32, C, String, String), /// an agent finished
@@ -68,6 +69,8 @@ pub fn power_mode(m: u32) -> (String, u32, C) { let r = |n: &str, i, c| (tr(n).t
 /// 0 at 60 Hz, 1 at 144 Hz
 pub fn rate_t(hz: u32) -> f64 { ((hz as f64 - 60.0) / 84.0).clamp(0.0, 1.0) }
 pub fn rate_c(hz: u32) -> C { let t = rate_t(hz); if t < 0.1 { WHITE } else if t < 0.55 { C::rgb(0x64D2FF) } else { C::rgb(0x30D158) } }
+/// the widest pill of one line on the Mac
+pub const PILL: f32 = 4.65;
 impl Note {
     /// the same message again (it only updates), not a new one
     pub fn same(&self, o: &Note) -> bool { use Note::*; match (self, o) { (Volume(..), Volume(..)) | (Brightness(_), Brightness(_)) | (Input(..), Input(..)) => true, (Battery(_, a), Battery(_, b)) => a == b, (Buds(a, _, x), Buds(b, _, y)) => a == b && x == y, (Hear(a, ..), Hear(b, ..)) => a == b, _ => self == o } }
@@ -75,21 +78,21 @@ impl Note {
     /// short messages that fold a live activity away and then give it back
     pub fn hud(&self) -> bool { matches!(self, Note::Volume(..) | Note::Brightness(_) | Note::Refresh(..) | Note::Mode(_) | Note::Light(_) | Note::Copied(_)) }
     /// the row of a simple message: what stands right of the camera
-    pub fn words(&self) -> &str { tr(match self { Note::Caps(true) => "Caps On", Note::Caps(_) => "Caps Off", Note::Num(true) => "Numbers", Note::Num(_) => "Arrows", Note::FnLock(true) => "F1 – F12", Note::FnLock(_) => "Shortcuts", Note::Touchpad(true) => "Touchpad on", Note::Touchpad(_) => "Touchpad off", Note::Silent(true) => "Silent", Note::Silent(_) => "Ring",
-        Note::Cam(true) => "Camera On", Note::Cam(_) => "Camera Off", Note::Mic(true) => "Mic Off", Note::Mic(_) => "Mic On", Note::Copied(_) => "Copied", Note::Online(true) => "Back online", Note::Online(_) => "No internet", Note::Done(_) => "Done", Note::Saved => "Saved", Note::Battery(..) => "Low Battery", Note::MouseLow(_) => "Mouse Battery",
-        Note::Toast(a, ..) | Note::Text(_, _, a, _) | Note::Input(_, a) => return a, _ => "" }) }
+    /// one short word: the sign on the left says what it is about
+    pub fn words(&self) -> &str { tr(match self { Note::Num(true) => return "123", Note::Num(_) => "Arrows", Note::Silent(true) => "Silent", Note::Silent(_) => "Ring", Note::Caps(on) | Note::Focus(on) | Note::FnLock(on) | Note::Touchpad(on) | Note::Cam(on) | Note::Net(_, on, _) => if *on { "On" } else { "Off" }, Note::Mic(off) => if *off { "Off" } else { "On" },
+        Note::Copied(_) => "Copied", Note::Online(true) => "Online", Note::Online(_) => "Offline", Note::Done(_) => "Done", Note::Saved => "Saved", Note::Mode(2) => "Normal", Note::Mode(3) => "Power", Note::Light(n) => LIGHTS.get((*n as usize).wrapping_sub(1)).map_or("Light", |l| l.0),
+        Note::Toast(a, ..) | Note::Text(_, _, a, _) | Note::Input(a) => return a, _ => "" }) }
     /// width and height in P: the heights of the old island animations (MOTION_SPEC.md), as wide as the words beside the camera need
-    pub fn size(&self) -> (f32, f32) { use crate::views::{em, trail, CAM}; let row = |k: f32, h: f32, more: f32, min: f32| (trail(self.words(), k, h, more).max(min), h); let (w, h) = match self {
+    /// with the camera / microphone dot (`dot`) the words start right of it
+    pub fn size(&self, dot: bool) -> (f32, f32) { use crate::views::{trail, CAM, PAST}; let value = match self { Note::Battery(..) | Note::MouseLow(_) => "100%", Note::Refresh(..) => "144 Hz", Note::Mode(_) if self.words().is_empty() => "Extreme", _ => self.words() }; let row = |k: f32, h: f32, min: f32| (trail(value, k, h, if dot { PAST } else { CAM }).max(min), h); match self {
         // volume and brightness: the 3.96 : 1 capsule of the reference
         Note::Volume(..) | Note::Brightness(_) => (6.3, 1.6), Note::Buds(..) => (7.2, 2.0), Note::Hear(_, k, b) => crate::ears::size(*k, b.is_some()), Note::Hello => (3.52, 2.15),
-        Note::Battery(_, Power::Low) | Note::MouseLow(_) => ((2.0 * (0.4 + em(self.words(), 0.42) + CAM)).max(6.4), 1.0), Note::Battery(..) => (7.56, 1.0),
-        Note::Net(vpn, up, n) => ((2.0 * (1.05 + em(if !*vpn && *up && !n.is_empty() { n } else { "Wi-Fi" }, 0.42) + CAM)).clamp(6.2, 9.6), 1.0), Note::Copied(_) => row(0.42, 1.3, 0.0, 5.17), Note::Light(_) => (7.49, 1.6),
-        Note::Num(_) => row(0.44, 1.6, 0.88, 5.17), Note::FnLock(_) => row(0.44, 1.6, 0.77, 5.17), Note::Mode(m) => (trail(&power_mode(*m).0, 0.48, 1.6, 0.0).max(5.17), 1.6),
-        Note::Online(_) => row(0.42, 1.0, 0.0, 5.17), Note::Done(_) => (6.86, 1.0), Note::Saved => (5.67, 1.0), Note::Toast(..) => (10.4, 1.95),
-        Note::Input(..) => row(0.42, 1.0, 0.0, 7.02), Note::Text(_, _, _, b) => if b.is_empty() { row(0.42, 1.3, 0.0, 5.6) } else { (8.4, 1.75) }, _ => row(0.48, 1.6, 0.0, 5.17) }; (w, h) }
+        Note::Toast(..) => (10.4, 1.95), Note::Text(_, _, _, b) => if b.is_empty() { row(0.42, 1.3, 5.6) } else { (8.4, 1.75) },
+        // a sign and a short value: as wide as such a pill on the Mac
+        _ => { let (w, h) = row(0.42, 1.0, 4.1); (if dot { w } else { w.min(PILL) }, h) } } }
     /// a message with a text in it is read, the others are only seen
     pub fn zoom(&self, m: &Model) -> f32 { if matches!(self, Note::Toast(..)) { (1.0 + m.x.zoom) / 2.0 } else { 1.0 } }
-    pub fn hold(&self) -> f64 { match self { Note::Battery(_, Power::Low) | Note::MouseLow(_) => 3.5, Note::Battery(..) => 2.2, Note::Net(..) | Note::Online(_) => 2.5, Note::Input(..) => 1.6, Note::Done(_) => 10.0, Note::Saved => 0.9, Note::Hello => 2.8, _ => 3.0 } }
+    pub fn hold(&self) -> f64 { match self { Note::Battery(_, Power::Low) | Note::MouseLow(_) => 3.5, Note::Battery(..) => 2.2, Note::Net(..) | Note::Online(_) => 2.5, Note::Input(..) => 1.6, Note::Done(_) => 10.0, Note::Saved => 0.9, Note::Focus(_) => 2.0, Note::Hello => 2.8, _ => 3.0 } }
     pub fn glow(&self) -> Option<Glow> { let g = |c| Some(Glow { c: Some(c), ms: 1100.0, blur: 10.0, passes: 1.0 }); match self {
         Note::Battery(_, Power::Charging) => g(C::rgb(0x30D158)), Note::Battery(_, Power::Low) | Note::MouseLow(_) => g(C::rgb(0xFF453A)), Note::Net(vpn, true, _) => g(C::rgb(if *vpn { 0x30D158 } else { 0x0A84FF })), Note::Mode(m) => g(power_mode(*m).2),
         Note::Refresh(_, hz) => { let t = rate_t(*hz); Some(Glow { c: Some(rate_c(*hz)), ms: 1300.0 - 650.0 * t, blur: 6.0 + 10.0 * t as f32, passes: if t >= 0.75 { 2.0 } else { 1.0 } }) }
@@ -153,7 +156,8 @@ pub struct Model { /// the tools and the widgets of Home
     pub figure: Vec<(crate::pip::Mood, Bmp)>, /// Settings shows the message now, with every mood in turn: since when
     pub duo_try: Option<f64>, /// the drop of glass on the slider in your hand, and where you hold it
     pub knob: crate::drop::Knob, pub seek: Option<f32>, /// how see-through the bottom of an open page is: 0 black, 1 nothing left
-    pub clear: f32, pub now: f64, pub clock: Clock, pub media: Option<Media>, pub art: Option<Bmp>, pub old_art: Option<Bmp>, pub flip_at: f64, pub accent: C, pub lines: Vec<Line>,
+    pub clear: f32, /// the shape from Settings: a notch hangs at the top edge, a pill floats below it
+    pub notch: bool, pub now: f64, pub clock: Clock, pub media: Option<Media>, pub art: Option<Bmp>, pub old_art: Option<Bmp>, pub flip_at: f64, pub accent: C, pub lines: Vec<Line>,
     pub agents: Vec<Agent>, pub call: Option<Call>, /// the call that just went, so its picture can fade out
     pub was_call: Option<Call>, pub progs: Vec<Prog>, /// (ends at, total)
     pub timer: Option<(f64, f64)>, pub timer_paused: Option<f64>, pub awake: Option<f64>, pub weather: Option<Weather>, pub events: Vec<Event>, pub cal_on: bool, /// the day pressed on the calendar page (days since 1970), and how many months it is turned from this one
@@ -179,13 +183,16 @@ pub struct Model { /// the tools and the widgets of Home
     pub drag: bool, pub private: Option<(C, f64)>, pub vpn: bool, /// seconds since 1970, UTC
     pub unix: i64, /// a login code from a message, and until when it can be copied
     pub code: Option<(String, f64)>, /// a meeting that starts now: its start in local seconds, its link
-    pub meet: Option<(i64, String)>, /// soonest first
+    pub meet: Option<(i64, String)>, /// a phone that waits with Quick Share: name, PIN. And whether Windows is silent
+    pub offer: Option<(String, String)>, pub dnd: Option<bool>, /// what records is the microphone, not the screen
+    pub voice: bool, /// how far the pill is pulled down, in P, while your hand still holds it
+    pub pull: Option<f32>, /// soonest first
     pub reminders: Vec<crate::needs::Reminder>, pub rem_on: bool, /// what is written on the reminder page
     pub typed: String, pub hung: Option<crate::needs::Hung>, /// Close was pressed once
     pub hung_sure: bool, pub qr: Option<(usize, Vec<bool>)>,
 }
-impl Default for Model { fn default() -> Self { Model { behind: None, sung: Default::default(), icons: Default::default(), files: Default::default(), x: Default::default(), was_call: None, press: None, hover_at: -9.0, duo_at: None, figure: vec![], duo_try: None, knob: Default::default(), seek: None, clear: 0.0, now: 0.0, clock: Clock::default(), media: None, art: None, old_art: None, flip_at: -9.0, accent: WHITE, lines: vec![], agents: vec![], call: None, progs: vec![],
-    timer: None, timer_paused: None, awake: None, weather: None, events: vec![], cal_on: false, day: None, month: 0, battery: None, note: None, scan: (Scan::Rest, 0.0, Scan::Rest, 0.0), buds: None, buds_on: None, buds_power: None, buds_mode: None, mouse: None, clips: vec![], glance: None, ear: Default::default(), ear_held: false, ear_no: -9.0, asks: vec![], enroll: None, light: None, rec: None, cam: false, mic: false, tray: vec![], live: vec![], pinned: None, fold: None, timer_done: None, timer_total: 0.0, ruler: Ruler { p: 15.0, to: 15.0, shown: 15, ..Default::default() }, toast: None, queue: vec![], toast_app: String::new(), toast_c: WHITE, ready: false, toast_icon: None, drag: false, private: None, vpn: false, unix: 0, code: None, meet: None, reminders: vec![], rem_on: true, typed: String::new(), hung: None, hung_sure: false, qr: None } } }
+impl Default for Model { fn default() -> Self { Model { notch: false, behind: None, sung: Default::default(), icons: Default::default(), files: Default::default(), x: Default::default(), was_call: None, press: None, hover_at: -9.0, duo_at: None, figure: vec![], duo_try: None, knob: Default::default(), seek: None, clear: 0.0, now: 0.0, clock: Clock::default(), media: None, art: None, old_art: None, flip_at: -9.0, accent: WHITE, lines: vec![], agents: vec![], call: None, progs: vec![],
+    timer: None, timer_paused: None, awake: None, weather: None, events: vec![], cal_on: false, day: None, month: 0, battery: None, note: None, scan: (Scan::Rest, 0.0, Scan::Rest, 0.0), buds: None, buds_on: None, buds_power: None, buds_mode: None, mouse: None, clips: vec![], glance: None, ear: Default::default(), ear_held: false, ear_no: -9.0, asks: vec![], enroll: None, light: None, rec: None, cam: false, mic: false, tray: vec![], live: vec![], pinned: None, fold: None, timer_done: None, timer_total: 0.0, ruler: Ruler { p: 15.0, to: 15.0, shown: 15, ..Default::default() }, toast: None, queue: vec![], toast_app: String::new(), toast_c: WHITE, ready: false, toast_icon: None, drag: false, private: None, vpn: false, unix: 0, code: None, meet: None, offer: None, dnd: None, voice: false, pull: None, reminders: vec![], rem_on: true, typed: String::new(), hung: None, hung_sure: false, qr: None } } }
 impl Model {
     pub fn enroll_end(&self) -> Option<(bool, f64)> { self.enroll.as_ref().and_then(|e| e.end) }
     /// the call, or the one that just ended while it still fades out
@@ -195,7 +202,9 @@ impl Model {
     pub fn singing(&self) -> bool { self.x.sing && self.media.as_ref().map_or(false, |k| k.playing) }
     /// The line that is sung now and the second of the song. None: nobody sings, there are no synced lyrics or it is turned off, and the pill is the usual one
     pub fn sung_now(&self) -> Option<(usize, f64)> { let pos = self.media.as_ref().filter(|_| self.singing())?.pos_at(self.now); let i = self.sung.lines.partition_point(|l| l.from <= pos + 0.02).checked_sub(1)?; (pos < self.sung.lines[i].until).then_some((i, pos)) }
-    pub fn sings(&self) -> bool { self.sung_now().is_some() }
+    /// the camera / microphone dot stands in the middle of a long line, so the line waits until it is gone
+    pub fn silent(&self) -> bool { self.dnd == Some(true) }
+    pub fn sings(&self) -> bool { self.private.is_none() && self.sung_now().is_some() }
     pub fn line_at(&self, pos: f64) -> Option<usize> { let i = self.lines.partition_point(|l| l.t <= pos + 0.02); i.checked_sub(1) }
     pub fn scan(&mut self, s: Scan) { if self.scan.0 != s { self.scan = (s, self.now, self.scan.0, self.scan.1); } }
     /// which activities run now. A new one goes to the front; one that drops out for under 10 s (the next song) keeps its place
@@ -255,7 +264,7 @@ mod tests {
     }
     #[test] fn the_pill_sings_only_when_it_should() {
         use crate::views::{View, SING_PAD}; let mut m = Model { now: 100.0, media: Some(Media { playing: true, pos: 0.0, at: 100.0, rate: 1.0, end: 90.0, ..Default::default() }), ..Default::default() }; let l = |t: f64, end: f64, s: &str| Line { t, end, text: s.into(), words: vec![] };
-        m.sung = crate::lyrics::pill(&[l(5.0, 8.0, "one"), l(8.0, 30.0, ""), l(30.0, 33.0, "two"), l(33.0, 38.0, "three")], |s| s.len() as f32); let small = (4.4, 1.0, 0.5); let wide = (5.0 + SING_PAD, 1.0, 0.5); let at = |m: &mut Model, s: f64| { m.now = 100.0 + s; (m.sung_now().map(|x| m.sung.lines[x.0].text.clone()), View::Music.size(m)) }; m.track(&[Live::Media]); m.track(&[Live::Media, Live::Ai]);
+        m.sung = crate::lyrics::pill(&[l(5.0, 8.0, "one"), l(8.0, 30.0, ""), l(30.0, 33.0, "two"), l(33.0, 38.0, "three")], |s| s.len() as f32); let small = (2.85, 1.0, 0.5); let wide = (5.0 + SING_PAD, 1.0, 0.5); let at = |m: &mut Model, s: f64| { m.now = 100.0 + s; (m.sung_now().map(|x| m.sung.lines[x.0].text.clone()), View::Music.size(m)) }; m.track(&[Live::Media]); m.track(&[Live::Media, Live::Ai]);
         assert_eq!(at(&mut m, 6.0), (None, small), "off: as it always was"); assert_eq!(m.order(), [Live::Ai, Live::Media]); m.x.sing = true; assert_eq!(at(&mut m, 1.0), (None, small), "before the first line"); assert_eq!(m.order(), [Live::Media, Live::Ai], "the music stays in front, also in a break"); assert_eq!(at(&mut m, 6.0), (Some("one".into()), wide)); assert_eq!(at(&mut m, 20.0), (None, small), "nobody sings"); assert_eq!(at(&mut m, 29.7).0.as_deref(), Some("two"), "it opens just before"); assert_eq!(at(&mut m, 34.0).0.as_deref(), Some("three")); assert_eq!(at(&mut m, 60.0), (None, small), "after the last one");
         m.pinned = Some(Live::Ai); assert_eq!(m.order()[0], Live::Ai, "the wheel still chooses"); m.pinned = None; m.timer_done = Some(100.0); assert_eq!(m.order()[0], Live::Ai); m.timer_done = None; at(&mut m, 6.0); if let Some(k) = &mut m.media { k.playing = false; k.pos = 6.0; } assert_eq!(at(&mut m, 6.0), (None, small), "paused"); assert_eq!(m.order()[0], Live::Ai);
         if let Some(k) = &mut m.media { k.playing = true; k.pos = 0.0; } m.sung = Default::default(); assert_eq!(at(&mut m, 6.0), (None, small), "no synced lyrics"); m.media = None; assert_eq!(at(&mut m, 6.0), (None, small));

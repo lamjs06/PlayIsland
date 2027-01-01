@@ -84,7 +84,7 @@ $tour = @($pics | % { "/resource:$PSScriptRoot\tour\$_,$_" }) + @($fonts | % { "
 $out = & "$fw\csc.exe" /nologo /target:winexe /optimize "/out:$dist\PlayIsland.exe" "/win32icon:$obj\icon.ico" `
   "/resource:$zipPath,app.zip" "/resource:$obj\version.txt,version.txt" `
   "/resource:$PSScriptRoot\Settings.xaml,Settings.xaml" "/resource:$PSScriptRoot\Tour.xaml,Tour.xaml" $tour "/resource:$obj\icon.png,icon.png" "/resource:$obj\lens.ps,lens.ps" "/win32manifest:$PSScriptRoot\app.manifest" "/lib:$fw\WPF" `
-  /r:System.Windows.Forms.dll /r:System.IO.Compression.dll /r:System.Web.Extensions.dll `
+  /r:System.Windows.Forms.dll /r:System.IO.Compression.dll /r:System.Web.Extensions.dll /r:System.Security.dll `
   /r:PresentationFramework.dll /r:PresentationCore.dll /r:WindowsBase.dll /r:System.Xaml.dll /r:System.Xml.dll `
   "$PSScriptRoot\PlayIsland.cs" "$PSScriptRoot\Shell.cs" "$PSScriptRoot\Older.cs" "$PSScriptRoot\Settings.cs" "$PSScriptRoot\Liquid.cs" "$PSScriptRoot\Tour.cs" "$PSScriptRoot\Lang.cs" "$PSScriptRoot\Hello.cs" "$PSScriptRoot\Home.cs" "$PSScriptRoot\Walls.cs" "$PSScriptRoot\Preview.cs" "$PSScriptRoot\Clock.cs" "$PSScriptRoot\Edit.cs" "$PSScriptRoot\News.cs" "$obj\Version.cs"
 if ($LASTEXITCODE) { throw "csc failed:`n$out" }

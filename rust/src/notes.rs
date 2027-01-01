@@ -31,6 +31,11 @@ fn hello(v: f32, zh: bool) -> Vec<Vec<(f32, f32)>> {
     if v <= 0.0 { return vec![]; } let last = &p[p.len() - 1]; let end = last[last.len() - 1].2 * v.min(1.0);
     p.iter().filter(|p| p[0].2 < end).map(|p| { let i = p.partition_point(|q| q.2 < end).clamp(1, p.len() - 1); let (a, b) = (p[i - 1], p[i]); let k = ((end - a.2) / (b.2 - a.2)).min(1.0); p[..i].iter().map(|q| (q.0, q.1)).chain([(a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k)]).collect() }).collect()
 }
+/// the crescent of Do Not Disturb: a circle without the part a second circle covers
+fn moon(p: &Pen, x: f32, y: f32, rad: f32, c: C) {
+    let (d, far, cut) = (-0.66f32, 0.57 * rad, 0.78 * rad); let (a, b) = (0.89f32, 1.495f32); let full = std::f32::consts::TAU; let on = |cx: f32, cy: f32, r: f32, t: f32| (cx + r * (d + t).cos(), cy + r * (d + t).sin());
+    let mut v: Vec<_> = (0..=28).map(|i| on(x, y, rad, a + (full - 2.0 * a) * i as f32 / 28.0)).collect(); v.extend((0..=22).map(|i| on(x + far * d.cos(), y + far * d.sin(), cut, full - b - (full - 2.0 * b) * i as f32 / 22.0))); p.path(&v, true, None, c);
+}
 impl Ui<'_, '_> {
     /// the space between the right end and what stands there; the icon on the left is centred in the round end instead
     pub(crate) fn end(&self, q: R) -> f32 { 0.28 * q.h + 0.12 * self.u }
@@ -45,12 +50,7 @@ impl Ui<'_, '_> {
         let (u, p) = (self.u, self.p); let (w, h) = (0.82 * u, 0.42 * u); let nub = 0.06 * u; let o = r(x - w - nub - 1.0, cy - h / 2.0, w, h); let g = WHITE.a(0.5); let line = 0.04 * u;
         p.stroke_rr(o.inset(line / 2.0), h * 0.3, g, line); p.rr(r(x - nub, cy - h * 0.2, nub, h * 0.4), nub * 0.4, g); let i = o.inset(line + 0.05 * u); p.rr(r(i.x, i.y, i.w * v, i.h), h * 0.18, c); o.x
     }
-    /// a battery that runs low: its name on the left, the level and a red battery on the right
-    fn low(&self, q: R, name: &str, b: u8, t: f64) {
-        let (u, p) = (self.u, self.p); let (cy, x1) = (q.cy(), q.x + q.w - self.end(q)); self.t(name, q.x + self.end(q), cy, 5.0 * u, 0.42, 600, Al::L, WHITE);
-        let (w, h, nub) = (0.86 * u, 0.44 * u, 0.06 * u); let o = r(x1 - w - nub - 0.03 * u, cy - h / 2.0, w, h); let v = atf(t, &[(0.0, 1.0, Lin), (150.0, 1.0, Lin), (750.0, (b as f64 / 100.0).max(0.08), Out)]);
-        p.rr(o, h * 0.3, RED.a(0.45)); p.rr(r(x1 - nub, cy - h * 0.17, nub, h * 0.34), nub * 0.4, RED.a(0.45)); p.clip(r(o.x, o.y, o.w * v, o.h), || p.rr(o, h * 0.3, RED)); self.label(&format!("{b}%"), o.x - 0.18 * u, cy, 0.42, RED);
-    }
+
     pub(crate) fn message(&mut self, q: R) {
         let Some(s) = self.note else { return }; let words = s.n.words(); let (u, m, p) = (self.u, self.m, self.p); let t = (m.now - s.at) * 1000.0; let (cy, x1) = (q.cy(), q.x + q.w - self.end(q)); let (ix, iy) = (q.x + q.h / 2.0, cy);
         match &s.n {
@@ -61,53 +61,51 @@ impl Ui<'_, '_> {
                 let push = !s.fresh() && s.old.as_ref().and_then(|o| o.level()) == Some(to) && (to <= 0.0 || to >= 1.0); let f = |k: f64| if push { atf(e, &[(0.0, 1.0, Lin), (90.0, k, Lin), (420.0, 1.0, Spring)]) } else { 1.0 };
                 p.turned(0.0, f(1.05), f(0.8), if to >= 1.0 { b.x } else { b.x + b.w }, cy, || bars::draw(p, Style::Segments, b, Some(v), WHITE, m.now));
             }
-            Note::Caps(on) => { let c = if *on { TEXT_GREEN } else { GREY }; self.row(q, 0xE765, c, words, c, t) }
-            Note::Num(on) => {
-                let c = if *on { TEXT_GREEN } else { AMBER }; self.lead(q, if *on { 0xE8EF } else { 0xE7C2 }, c, Self::pop(t)); let s = 0.78 * u; let k = r(q.x + q.w - (q.h - s) / 2.0 - s, cy - s / 2.0, s, s); self.label(words, k.x - 0.26 * u, cy, 0.44, c);
-                for i in 0..9 { let a = atf(t, &[(150.0 + 35.0 * i as f64, 0.0, Lin), (260.0 + 35.0 * i as f64, 1.0, Lin)]); let g = s / 3.0; let cell = r(k.x + g * (i % 3) as f32, k.y + g * (i / 3) as f32 - 0.3 * u + g / 2.0, g, 0.6 * u);
-                    let (l, c) = if *on { (["7", "8", "9", "4", "5", "6", "1", "2", "3"][i], c) } else { match i { 1 => ("↑", c), 3 => ("←", c), 5 => ("→", c), 7 => ("↓", c), _ => ("·", WHITE.a(0.33)) } }; p.text(l, cell, Fam::Text, 0.22 * u, 700, Al::M, c.a(a)); }
+            // the sign of the key: filled when it is on
+            Note::Caps(on) => {
+                let c = if *on { TEXT_GREEN } else { WHITE }; let k = 0.23 * u * Self::pop(t); let at = |x: f32, y: f32| (ix + x * k, cy + y * k); let arrow = [at(0.0, -1.0), at(1.0, 0.05), at(0.45, 0.05), at(0.45, 0.5), at(-0.45, 0.5), at(-0.45, 0.05), at(-1.0, 0.05)];
+                p.path(&arrow, true, if *on { None } else { Some(0.05 * u) }, c); p.rr(r(ix - 0.45 * k, cy + 0.72 * k, 0.9 * k, 0.28 * k), 0.05 * k, c); self.label(words, x1, cy, 0.42, c);
             }
+            Note::Focus(on) => { let c = if *on { C::rgb(0xBF5AF2) } else { WHITE }; moon(p, ix, cy, 0.24 * u * Self::pop(t), c); self.label(words, x1, cy, 0.42, c); }
+            Note::Num(on) => { let c = if *on { TEXT_GREEN } else { AMBER }; self.row(q, if *on { 0xE8EF } else { 0xE7C2 }, c, words, c, t) }
             Note::FnLock(on) => {
-                let c = if *on { C::rgb(0x64D2FF) } else { WHITE }; self.lead(q, if *on { 0xE72E } else { 0xE785 }, c, Self::pop(t)); let w = self.w("Fn", 0.27) + 0.22 * u; let k = r(x1 - w, cy - 0.23 * u, w, 0.46 * u);
-                if *on { p.rr(k, 0.1 * u, c.a(0.2)); } p.stroke_rr(k, 0.1 * u, c, 0.045 * u); self.t("Fn", k.x, cy, k.w, 0.27, 700, Al::M, c); self.label(words, k.x - 0.22 * u, cy, 0.44, c);
+                let c = if *on { C::rgb(0x64D2FF) } else { WHITE }; let w = self.w("Fn", 0.27) + 0.22 * u; let k = r(ix - w / 2.0 + 0.08 * u, cy - 0.23 * u, w, 0.46 * u);
+                p.scaled(Self::pop(t), k.cx(), cy, || { if *on { p.rr(k, 0.1 * u, c.a(0.2)); } p.stroke_rr(k, 0.1 * u, c, 0.045 * u); self.t("Fn", k.x, cy, k.w, 0.27, 700, Al::M, c); }); self.label(words, x1, cy, 0.42, c);
             }
             Note::Touchpad(on) => { let c = if *on { WHITE } else { GREY }; self.row(q, 0xEFA5, c, words, c, t) }
             Note::Cam(on) => { let c = if *on { GREEN } else { RED }; self.row(q, 0xE722, c, words, c, t) }
             Note::Mic(off) => { let c = if *off { RED } else { WHITE }; self.row(q, if *off { 0xF781 } else { 0xE720 }, c, words, c, t) }
             Note::Copied(k) => { let (ic, c) = match k { Copied::Screenshot => (0xE722, WHITE), Copied::File => (0xE8D5, TEXT_GREEN), Copied::Text => (0xE73E, TEXT_GREEN) }; self.row(q, ic, c, words, WHITE, t) }
             Note::Silent(off) => {
-                let c = if *off { RED } else { WHITE }; self.label(words, x1, cy, 0.48, c); let s = 0.67 * u;
+                let c = if *off { RED } else { WHITE }; self.label(words, x1, cy, 0.42, c); let s = 0.46 * u;
                 let d = if *off { atf(t, &[(140.0, 0.0, Lin), (260.0, -16.0, Lin), (420.0, 0.0, Lin)]) } else { atf(t, &[(140.0, 0.0, Lin), (240.0, -24.0, Lin), (340.0, 20.0, Lin), (440.0, -14.0, Lin), (540.0, 9.0, Lin), (640.0, -4.0, Lin), (760.0, 0.0, Lin)]) };
                 p.turned(d, 1.0, 1.0, ix, iy - 0.38 * s, || self.lead(q, if *off { 0xE7ED } else { 0xEA8F }, c, Self::pop(t)));
             }
-            Note::Mode(k) => { let (n, ic, c) = power_mode(*k); self.label(&n, x1, cy, 0.48, c); let d = atf(t, &[(0.0, -30.0, Lin), (140.0, -30.0, Lin), (520.0, 0.0, Spring)]); p.turned(d, 1.0, 1.0, ix, iy + 0.12 * 0.78 * u, || self.lead(q, ic, c, 1.16 * Self::pop(t))) }
+            Note::Mode(k) => { let (n, ic, c) = power_mode(*k); self.label(if words.is_empty() { &n } else { words }, x1, cy, 0.42, c); let d = atf(t, &[(0.0, -30.0, Lin), (140.0, -30.0, Lin), (520.0, 0.0, Spring)]); p.turned(d, 1.0, 1.0, ix, iy + 0.12 * 0.53 * u, || self.lead(q, ic, c, 1.16 * Self::pop(t))) }
             Note::Refresh(from, hz) => {
                 let (f, c) = (rate_t(*hz), rate_c(*hz)); let k = atf(t, &[(0.0, 0.4, Lin), (100.0, 0.4, Lin), (240.0 - 60.0 * f, 1.0 + 0.18 * f, Lin), (600.0, 1.0, Spring)]);
-                if f > 0.1 { p.blurred((4.0 + 8.0 * f as f32) * u / 31.0 * 0.67, |p| p.icon(0xE7F4, ix, iy, 0.67 * u * k, c.a(0.4 + 0.4 * f as f32))); } self.lead(q, 0xE7F4, c, k);
-                let r = 1.0 - (1.0 - (t / 360.0).clamp(0.0, 1.0)).powi(3); self.label(&format!("{:.0} Hz", *from as f64 + (*hz as f64 - *from as f64) * r), x1, cy, 0.48, WHITE);
+                if f > 0.1 { p.blurred((4.0 + 8.0 * f as f32) * u / 31.0 * 0.67, |p| p.icon(0xE7F4, ix, iy, 0.46 * u * k, c.a(0.4 + 0.4 * f as f32))); } self.lead(q, 0xE7F4, c, k);
+                let r = 1.0 - (1.0 - (t / 360.0).clamp(0.0, 1.0)).powi(3); self.label(&format!("{:.0} Hz", *from as f64 + (*hz as f64 - *from as f64) * r), x1, cy, 0.42, WHITE);
             }
             Note::Light(n) => {
-                let l = LIGHTS.get((*n as usize).wrapping_sub(1)).copied().unwrap_or((tr("Light"), None)); let c = l.1.unwrap_or(WHITE); self.lead(q, 0xE765, c, Self::pop(t)); let d = 0.18 * u; let mut x = x1 - d / 2.0;
-                for i in (1..=6u8).rev() { p.dot(x, cy, d / 2.0, if i == *n { c } else { WHITE.a(0.25) }); x -= d * 1.6; } self.t(tr(l.0), q.x + q.h, cy, q.cx() - CAM * u - q.x - q.h, 0.46, 600, Al::L, WHITE);
+                let l = LIGHTS.get((*n as usize).wrapping_sub(1)).copied().unwrap_or((tr("Light"), None)); let c = l.1.unwrap_or(WHITE); self.row(q, 0xE765, c, words, WHITE, t);
             }
-            Note::Input(g, l) => {
-                let z = 0.56 * u; let e = (m.now - s.again) * 1000.0; let k = atf(t, &[(0.0, 0.5, Lin), (100.0, 0.5, Lin), (520.0, 1.0, Spring)]); let b = r(ix - z * k / 2.0, cy - z * k / 2.0, z * k, z * k); p.rr(b, z * k * 0.26, C::rgb(0xF2F2F7)); let ink = C::rgb(0x111114);
-                let mark = |g: &str, dy: f32, a: f32| p.text(g, r(b.x, b.y + dy * k - 0.3 * u, b.w, b.h + 0.6 * u), Fam::Text, if g.chars().count() > 1 { 0.25 } else { 0.34 } * u * k, 600, Al::M, ink.a(a));
-                match &s.old { Some(Note::Input(og, ol)) if e < 360.0 => {
-                    p.layer(b, z * k * 0.26, 1.0, || { mark(og, -0.8 * z * atf(e, &[(0.0, 0.0, Lin), (260.0, 1.0, Out)]), 1.0 - (e / 160.0).min(1.0) as f32); mark(g, 0.8 * z * (1.0 - atf(e, &[(0.0, 0.0, Lin), (40.0, 0.0, Lin), (360.0, 1.0, Out)])), ((e - 40.0) / 200.0).clamp(0.0, 1.0) as f32); });
-                    if e < 110.0 { self.label(ol, x1, cy, 0.42, WHITE.a(1.0 - (e / 110.0) as f32)); } else { self.label(l, x1, cy, 0.42, WHITE.a(((e - 110.0) / 200.0).min(1.0) as f32)); } }
-                    _ => { mark(g, 0.0, 1.0); self.label(l, x1, cy, 0.42, WHITE); } }
+            // the keyboard stands still, only the code rolls: the old one leaves upwards, the new one comes from below
+            Note::Input(l) => {
+                self.lead(q, 0xE765, WHITE, Self::pop(t)); let e = (m.now - s.again) * 1000.0;
+                match &s.old { Some(Note::Input(o)) if e < 260.0 => {
+                    let (a, b) = (atf(e, &[(0.0, 0.0, Lin), (180.0, 1.0, Out)]), atf(e, &[(40.0, 0.0, Lin), (260.0, 1.0, Out)]));
+                    p.layer(q, q.h / 2.0, 1.0, || { self.label(o, x1, cy - 0.5 * u * a, 0.42, WHITE.a(1.0 - a)); self.label(l, x1, cy + 0.5 * u * (1.0 - b), 0.42, WHITE.a(b)); }); }
+                    _ => { self.label(l, x1, cy, 0.42, WHITE); } }
             }
             Note::Battery(b, how) => {
-                let (ic, c) = match how { Power::Charging => (0xE945, GREEN), Power::Low => (0xE850, RED), Power::Unplugged => (0xE83F, WHITE) }; if *how != Power::Low { self.lead(q, ic, c, Self::pop(t)); } let v = (*b as f32 / 100.0).max(0.06); let s = format!("{b}%");
-                if *how == Power::Low { self.low(q, tr("Low Battery"), *b, t); }
-                else { let v = if *how == Power::Charging { atf(t, &[(0.0, 0.06, Lin), (150.0, 0.06, Lin), (750.0, v as f64, Spring)]) } else { v }; let x = self.battery(x1, cy, v, c); self.label(&s, x - 0.2 * u, cy, 0.42, c); }
+                // plugged in: a bolt. Else the battery itself, as full as it is
+                let c = match how { Power::Charging => GREEN, Power::Low => RED, Power::Unplugged => WHITE }; let v = *b as f64 / 100.0;
+                if *how == Power::Charging { self.lead(q, 0xE945, c, Self::pop(t)); } else { let from = if *how == Power::Low { 1.0 } else { v }; self.battery(q.x + 0.28 * u + 0.88 * u, cy, atf(t, &[(0.0, from, Lin), (150.0, from, Lin), (750.0, v.max(0.08), Out)]), c); }
+                self.label(&format!("{b}%"), x1, cy, 0.42, c);
             }
-            Note::MouseLow(b) => self.low(q, tr("Mouse Battery"), *b, t),
-            Note::Net(vpn, up, name) => {
-                let c = if !*up { GREY } else if *vpn { GREEN } else { BLUE }; self.lead(q, if *vpn { 0xEA18 } else { 0xE701 }, c, Self::pop(t)); self.label(tr(if *up { "Connected" } else { "Off" }), x1, cy, 0.42, c);
-                let x0 = q.x + q.h * 1.05; self.t(if *vpn { "VPN" } else if *up && !name.is_empty() { name } else { "Wi-Fi" }, x0, cy, q.cx() - CAM * u - x0, 0.42, 600, Al::L, WHITE);
-            }
+            Note::MouseLow(b) => self.row(q, 0xE962, RED, &format!("{b}%"), RED, t),
+            Note::Net(vpn, up, _) => { let c = if !*up { GREY } else if *vpn { GREEN } else { BLUE }; self.row(q, if *vpn { 0xEA18 } else { 0xE701 }, c, words, c, t) }
             Note::Buds(name, b, on) => {
                 // the card of the reference (picture, two lines, ring) with the old pop-in and filling ring
                 let g = 0.32 * u; let z = q.h - 2.0 * g; let k = Self::pop(t); let a = if *on { 1.0 } else { 0.45 }; let pic = r(q.x + g + z * (1.0 - k) / 2.0, cy - z * k / 2.0, z * k, z * k);
@@ -137,7 +135,13 @@ impl Ui<'_, '_> {
     }
     pub(crate) fn keys(&mut self, q: R) {
         let (u, p) = (self.u, self.p); let Some((n, b)) = self.m.light else { return }; let l = LIGHTS[(n - 1) as usize]; let c = l.1.unwrap_or(WHITE); let g = 0.6 * u; let (y1, y2) = (q.y + 0.84 * u, q.y + q.h - 0.84 * u); let x = q.x + g + 0.25 * u;
-        p.icon(0xE765, x, y1, 0.5 * u, c); self.t(&format!("{}  ·  {} {n}", tr(l.0), if crate::lang::zh() { "方案" } else { "Profile" }), q.x + g + 0.8 * u, y1, 6.0 * u, 0.42, 600, Al::L, WHITE); self.t(&b.to_string(), q.x, y1, q.w - g, 0.42, 600, Al::R, WHITE.a(0.6));
+        p.icon(0xE765, x, y1, 0.5 * u, c); self.t(tr(l.0), q.x + g + 0.8 * u, y1, 3.6 * u, 0.42, 600, Al::L, WHITE);
+        // the six colours: a click changes to one, the ring is the one that is on
+        let step = 0.66 * u; for i in 1..=6u8 {
+            let (cx, a) = (q.x + q.w - g - 0.2 * u - (6 - i) as f32 * step, Act::KbPage(i)); let d = r(cx - 0.15 * u, y1 - 0.15 * u, 0.3 * u, 0.3 * u);
+            match LIGHTS[(i - 1) as usize].1 { Some(c) => p.rr(d, 0.15 * u, c), None => p.grad(d, 0.15 * u, &[(0.0, C::rgb(0xFF453A)), (0.35, C::rgb(0xFFD60A)), (0.65, C::rgb(0x30D158)), (1.0, C::rgb(0x0A84FF))], true) }
+            if i == n { p.ring(cx, y1, 0.23 * u, 0.045 * u, WHITE); } else if self.lit(a) > 0.0 { p.ring(cx, y1, 0.23 * u, 0.045 * u, WHITE.a(0.4)); } self.hit(r(cx - step / 2.0, y1 - 0.45 * u, step, 0.9 * u), a);
+        }
         p.icon(0xE706, x, y2, 0.46 * u, WHITE); let k = r(q.x + g + 0.8 * u, y2 - 0.12 * u, q.w - 2.0 * g - 0.8 * u, 0.24 * u); slide(p, &self.m.knob, k, self.m.seek.unwrap_or(b as f32 / 9.0), u, c, self.m.now); self.hit(r(k.x, k.y - 0.35 * u, k.w, k.h + 0.7 * u), Act::KbLight(0.0));
     }
     /// Face ID setup: the camera in a circle, four arcs that turn blue one by one, and at the end rings that turn into a green tick
@@ -168,11 +172,13 @@ impl Ui<'_, '_> {
         let (u, m, p) = (self.u, self.m, self.p); let (st, at_, was, was_at) = m.scan; let t = (m.now - at_) * 1000.0; let cy = q.cy();
         // ---- the lock ----
         let open = matches!(st, Scan::Yes | Scan::Open); let d = 400.0; let gone = if st == Scan::Open { atf(t, &[(0.0, 1.0, Lin), (150.0, 0.0, Out)]) } else { 1.0 };
-        let a = gone; let since = if st == Scan::Open { (m.now - was_at) * 1000.0 } else { t };
+        // at rest the island is empty, as on the Mac: the lock comes with the Face ID card and goes with it
+        let come = || if was == Scan::Rest { atf(t, &[(60.0, 0.0, Lin), (240.0, 1.0, Out)]) } else { 1.0 }; let since = if st == Scan::Open { (m.now - was_at) * 1000.0 } else { t };
+        let a = gone * match st { Scan::Rest => if was == Scan::Rest { 0.0 } else { atf(t, &[(0.0, 1.0, Lin), (160.0, 0.0, Out)]) }, Scan::No => come() * atf(t, &[(950.0, 1.0, Lin), (1150.0, 0.0, Out)]), Scan::Yes => come() * atf(t, &[(4000.0, 1.0, Lin), (4150.0, 0.0, Out)]), Scan::Open => if since > 4000.0 { 0.0 } else { 1.0 }, _ => come() };
         let (k, sx, sy) = if open { (atf(since, &[(0.0, 1.0, Lin), (110.0 + d, 0.88, Out), (450.0 + d, 1.0, Pop)]), atf(since, &[(170.0 + d, 0.0, Lin), (470.0 + d, 4.6, Pop)]), atf(since, &[(120.0 + d, 0.0, Lin), (220.0 + d, -3.0, Out), (480.0 + d, -1.6, Spring)])) } else { (1.0, 0.0, 0.0) };
         let c = WHITE.a(0.95 * a); let g = 0.55 * u / 24.0 * k; let (ox, oy) = (q.x + q.h / 2.0 - 12.0 * g, cy - 12.75 * g); let v = |x: f32, y: f32| (ox + x * g, oy + y * g);
         let mut s = vec![v(7.5 + sx, 11.0 + sy)]; s.extend((0..=16).map(|i| { let a = std::f32::consts::PI * i as f32 / 16.0; v(12.0 + sx - 4.5 * a.cos(), 7.5 + sy - 4.5 * a.sin()) })); s.push(v(16.5 + sx, 11.0 + sy));
-        p.path(&s, false, Some(2.4 * g), c); p.rr(r(ox + 4.5 * g, oy + 10.5 * g, 15.0 * g, 12.0 * g), 2.8 * g, c);
+        if a > 0.0 { p.path(&s, false, Some(2.4 * g), c); p.rr(r(ox + 4.5 * g, oy + 10.5 * g, 15.0 * g, 12.0 * g), 2.8 * g, c); }
         // ---- Face ID, in a 24-unit box centred in the right end ----
         let g = 0.93 * u / 24.0; let (bx, by) = (q.x + q.w - q.h / 2.0, cy); let v = |x: f32, y: f32| (bx + (x - 12.0) * g, by + (y - 12.0) * g);
         let ball = |a: f32, k: f32, lone: f32, age: f64, live: bool| {

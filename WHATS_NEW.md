@@ -1,3 +1,42 @@
+# Next big version
+
+Not released yet. The island and the lock screen follow the real Mac more closely now, measured from recordings.
+
+## New
+- **Pull down, right click, press and hold.** You choose what each one opens, for example notes, the timer, a screen recording or a voice recording. Settings, Activities, Quick access.
+- **Pinned tools.** Press and hold the island for a row of up to seven tools you choose.
+- **Voice recording.** Its card opens with the sound, the time and a stop button. Saved to Music, Voice Recordings.
+- **Pull down and ask anything.** A large field follows your hand. Write, or press the microphone and speak: a glass ball listens and shows the words, the island thinks, and the answer drops out as a tall card of glass. From there you can ask on, copy or close it.
+- **Cards for the weather, a place, the time and a reminder.** "Weather in Tokyo on Friday", "Where is the Eiffel Tower", "What time is it in London", "Remind me at 5 pm to call Sam". These need no AI and no key.
+- **Choose who answers.** Settings, Activities, Ask AI: Claude Code, Gemini or OpenRouter with a free key, Ollama on your own PC, or any AI with the chat of OpenAI. The key is kept encrypted on your PC. Windows does the listening and sends the sound to Microsoft for it, only while the ball is there.
+- **Quick note.** The same field can write into your notes instead: Settings, Activities, Quick access, Pull down.
+- Fixed: "Notch" in Settings, Dynamic Island, Island shape did nothing (issue 10). The island now hangs at the top edge like the notch of a MacBook.
+- Fixed: PlayIsland did not start on Windows N, which comes without the media parts.
+- Fixed: on a Windows that prefers Chinese but has no Chinese language pack, the installer showed empty boxes. It now speaks English there.
+- Fixed: the island did not start when you closed the welcome half way.
+- Better: large pages are sharp and complete on 4K screens with 200 % and more.
+- **Settings button** on the widgets page of the island.
+- **Real glass in recordings.** Record with the island (Ctrl + Alt + R) and the video shows the glass. For OBS and other recorders: Settings, Activities, Screen recording, Island in other recorders.
+- Better: the answer card shrinks back into the pill, all the way to its size.
+- **Ask Claude with a key.** Ctrl + Alt + J opens the same field. It uses the Claude Code on your PC and your own account. PlayIsland keeps no key.
+- **Quick Share asks in the island.** You see the phone and its PIN, and can accept or decline there. If the button cannot be pressed, Quick Share opens.
+- **Google Meet** shows as a call, with its time. A click brings the meeting to the front.
+- **Do Not Disturb.** While Windows is silent, messages do not open. Calls, timers and a low battery still show. You can turn this off.
+- **Six colours for the keyboard light** (Lenovo Legion): click one on the keyboard page.
+- The line that is sung now stands on the music card of the lock screen.
+
+## Changed
+- **Short messages are short.** A sign and one word, as wide as on the Mac. The input language shows only its code.
+- **The camera and microphone dot stays in one place** right of the camera, whatever the island does.
+- Point at the island and it leans toward the pointer and takes it in. It comes out again when you leave.
+- One thing makes room for the next through the small island, and faster.
+- **Lock screen:** what the island showed is gone at once when you lock. The island is small and empty and shows no messages there; what runs stands on the cards. A ringing call is not shown there either. The input language and battery stand at the top right. After your password the lock fades in 0.2 seconds.
+- The small facts at rest (date, weather) are off until you turn them on in Settings, Activities, Music and messages.
+
+## Fixed
+- The keyboard light page could only show one profile.
+- Messages with a line break in their title were cut off at the top.
+
 # What is new in PlayIsland 2.1.1
 
 This update is for everybody whose PC is not like mine: other screens, other graphics cards, no WacOS, no ffmpeg.

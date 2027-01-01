@@ -17,7 +17,8 @@ pub enum Ev { /// how bright the screen is beside an open page, 0 to 1
     /// app, title, text, its icon as a file, and as an HBITMAP
     Toast(String, String, String, Option<Vec<u8>>, isize, crate::work::Back), /// the app took the reply or not
     Sent(bool), Stats(crate::work::Numbers), /// text, its language, the language it is in now; none = no answer
-    Translated(u32, Option<(String, String, String)>), /// text found in a picture; a script for the teleprompter; the picture of a file
+    Translated(u32, Option<(String, String, String)>), /// what Claude said to which question; or why there is no answer
+    Answer(u32, std::result::Result<crate::brain::Reply, &'static str>), /// text found in a picture; a script for the teleprompter; the picture of a file
     Read(u32, String), /// a picture of the screen for the text reader
     Shot(Option<crate::clip::What>), /// a translation did not go where it came from: it is on the clipboard
     /// is it still there?
@@ -31,7 +32,11 @@ pub enum Ev { /// how bright the screen is beside an open page, 0 to 1
     Clip(crate::clip::What, String, String), /// the picture of a program or a file
     Icon(String, isize), /// a file of the shelf: its picture, its size in words
     File(std::path::PathBuf, isize, String), /// what Quick Share brought to this PC, the newest first
-    Received(Vec<std::path::PathBuf>), /// the Uninstall page: which question it answers, how far it is, and what was found; a file or folder you chose for it
+    Received(Vec<std::path::PathBuf>), /// a phone wants to send something with Quick Share: its name and the PIN; none = it was answered. And Windows is silent (Do Not Disturb)
+    Offer(Option<(String, String)>), Dnd(bool), /// a voice recording is written
+    Spoken(std::path::PathBuf), /// what you said to the glass ball
+    Dictated(u32, std::result::Result<String, &'static str>), /// what it has understood so far
+    Hearing(u32, String), /// the Uninstall page: which question it answers, how far it is, and what was found; a file or folder you chose for it
     Remove(u32, crate::remove::Step, Option<Box<crate::remove::Item>>), Chosen(std::path::PathBuf), /// a program hangs; none = it answers again
     Hung(Option<crate::needs::Hung>), /// which question, and whether it was right
     Password(u32, bool), Call(CallInfo), /// this version of PlayIsland is out
@@ -39,7 +44,7 @@ pub enum Ev { /// how bright the screen is beside an open page, 0 to 1
 }
 pub struct CallInfo { pub who: Option<String>, pub muted: bool }
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Key { Lock, Record, Usage, Remind, Translate, Scan, /// Settings saved something: not a key, it never opens a page
+pub enum Key { Lock, Record, Usage, Remind, Translate, Scan, Ask, /// Settings saved something: not a key, it never opens a page
     Saved }
 static TX: OnceLock<Mutex<Sender<Ev>>> = OnceLock::new();
 pub static MAIN: AtomicIsize = AtomicIsize::new(0);

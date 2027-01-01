@@ -9,7 +9,7 @@ pub static ISLAND: AtomicBool = AtomicBool::new(false);
 pub static REAL_LOCK: AtomicBool = AtomicBool::new(false);
 /// Ctrl + Alt + M belongs to the reminders, unless they are off in Settings
 pub static REMIND: AtomicBool = AtomicBool::new(true);
-pub static TRANSLATE: AtomicBool = AtomicBool::new(true); pub static SCAN: AtomicBool = AtomicBool::new(true);
+pub static TRANSLATE: AtomicBool = AtomicBool::new(true); pub static SCAN: AtomicBool = AtomicBool::new(true); pub static ASK: AtomicBool = AtomicBool::new(true);
 static HOOK: AtomicIsize = AtomicIsize::new(0);
 fn note(n: Note) { let h = n.hold(); send(Ev::Note(n, h)); }
 fn text(ic: u32, c: C, a: &str, b: &str, s: f64) { send(Ev::Note(Note::Text(ic, c, a.into(), b.into()), s)); }
@@ -30,7 +30,7 @@ pub fn keys() {
 /// Win as this hook saw it: when it last went down, 0 = up. Windows' own answer is wrong when another hook ate the key
 static WIN: AtomicU32 = AtomicU32::new(0);
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Do { Pass, Eat, Lock, Record, Usage, Remind, Translate, Scan }
+enum Do { Pass, Eat, Lock, Record, Usage, Remind, Translate, Scan, Ask }
 /// what happens to a key. A release always goes through: a swallowed one leaves the key held down for Windows, and then every letter is a Win shortcut
 fn verdict(vk: VIRTUAL_KEY, down: bool, (win, ctrl, alt): (bool, bool, bool), locked: bool, real: bool) -> Do {
     if !down { return Do::Pass; }
@@ -38,7 +38,7 @@ fn verdict(vk: VIRTUAL_KEY, down: bool, (win, ctrl, alt): (bool, bool, bool), lo
         // keys that would open something behind the lock. Ctrl+Alt+Del always stays with Windows
         return if matches!(vk, VK_LWIN | VK_RWIN | VK_APPS) || (alt && matches!(vk, VK_TAB | VK_ESCAPE | VK_F4 | VK_SPACE)) || (ctrl && vk == VK_ESCAPE) || (win && !matches!(vk, VK_VOLUME_DOWN | VK_VOLUME_UP | VK_VOLUME_MUTE)) { Do::Eat } else { Do::Pass };
     }
-    match vk { VK_L if win && !real => Do::Lock, VK_R if ctrl && alt => Do::Record, VK_U if ctrl && alt => Do::Usage, VK_M if ctrl && alt && REMIND.load(Relaxed) => Do::Remind, VK_T if ctrl && alt && TRANSLATE.load(Relaxed) => Do::Translate, VK_O if ctrl && alt && SCAN.load(Relaxed) => Do::Scan, _ => Do::Pass }
+    match vk { VK_J if ctrl && alt && ASK.load(Relaxed) => Do::Ask, VK_L if win && !real => Do::Lock, VK_R if ctrl && alt => Do::Record, VK_U if ctrl && alt => Do::Usage, VK_M if ctrl && alt && REMIND.load(Relaxed) => Do::Remind, VK_T if ctrl && alt && TRANSLATE.load(Relaxed) => Do::Translate, VK_O if ctrl && alt && SCAN.load(Relaxed) => Do::Scan, _ => Do::Pass }
 }
 /// Win goes up for Windows too, also when the finger is still on it: the first letter of the password must be a letter
 pub fn release_win() { unsafe { WIN.store(0, Relaxed); for k in [VK_LWIN, VK_RWIN] { if GetAsyncKeyState(k.0 as i32) < 0 { keybd_event(0xE8, 0, KEYBD_EVENT_FLAGS(0), 0); keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0); keybd_event(k.0 as u8, 0, KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY, 0); } } } }
@@ -56,7 +56,7 @@ unsafe extern "system" fn key(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             Do::Pass => {} Do::Eat => return LRESULT(1),
             // a dummy key, so letting go of Win does not open the Start menu
             Do::Lock => { keybd_event(0xE8, 0, KEYBD_EVENT_FLAGS(0), 0); keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0); send(Ev::Key(Key::Lock)); return LRESULT(1); }
-            Do::Record => { send(Ev::Key(Key::Record)); return LRESULT(1); } Do::Usage => { send(Ev::Key(Key::Usage)); return LRESULT(1); } Do::Remind => { send(Ev::Key(Key::Remind)); return LRESULT(1); } Do::Translate => { send(Ev::Key(Key::Translate)); return LRESULT(1); } Do::Scan => { send(Ev::Key(Key::Scan)); return LRESULT(1); }
+            Do::Ask => { send(Ev::Key(Key::Ask)); return LRESULT(1); } Do::Record => { send(Ev::Key(Key::Record)); return LRESULT(1); } Do::Usage => { send(Ev::Key(Key::Usage)); return LRESULT(1); } Do::Remind => { send(Ev::Key(Key::Remind)); return LRESULT(1); } Do::Translate => { send(Ev::Key(Key::Translate)); return LRESULT(1); } Do::Scan => { send(Ev::Key(Key::Scan)); return LRESULT(1); }
         }
         if down { match vk {
             VK_CAPITAL => note(Note::Caps(GetKeyState(VK_CAPITAL.0 as i32) & 1 == 0)), VK_NUMLOCK => note(Note::Num(GetKeyState(VK_NUMLOCK.0 as i32) & 1 == 0)),
@@ -66,12 +66,13 @@ unsafe extern "system" fn key(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     CallNextHookEx(HHOOK(HOOK.load(Relaxed) as _), n, w, l)
 }
 static LANG: std::sync::OnceLock<std::sync::mpsc::Sender<()>> = std::sync::OnceLock::new();
-/// tile and name of an input language; `native` is false while a Chinese keyboard types English
+static CODE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+/// what the keyboard types now, for the corner of the lock screen
+pub fn typing() -> String { let c = CODE.hold(); if c.is_empty() { "EN".into() } else { c.clone() } }
+/// the short code of an input language; `native` is false while a Chinese keyboard types English
 fn input(id: u32, native: bool) -> Note {
-    let n = |a: &str, b: &str| Note::Input(a.into(), b.into());
-    match (id, id & 0x3ff) { (0x0404 | 0x0C04 | 0x1404, _) => n("注", "繁體中文 – 注音"), (_, 4) => if native { n("拼", "简体中文 – 拼音") } else { n("英", "拼音 – 英文") }, (_, 9) => n("A", "English – ABC"), (_, 0x11) => n("あ", "日本語"), (_, 0x12) => n("한", "한국어"),
-        _ => { use windows::Win32::Globalization::*; let get = |k| { let mut b = [0u16; 128]; let l = unsafe { GetLocaleInfoW(id, k, Some(&mut b)) }; String::from_utf16_lossy(&b[..(l as usize).saturating_sub(1)]) };
-            let (g, l) = (get(LOCALE_SISO639LANGNAME).to_uppercase(), get(LOCALE_SNATIVELANGUAGENAME)); let mut c = l.chars(); let l = c.next().map_or(format!("Input {id:04X}"), |f| f.to_uppercase().chain(c).collect()); n(if g.is_empty() { "?" } else { &g }, &l) } }
+    Note::Input(match (id, id & 0x3ff) { (0x0404 | 0x0C04 | 0x1404, _) => "注".into(), (_, 4) => if native { "拼" } else { "英" }.into(), (_, 9) => "EN".into(), (_, 0x11) => "あ".into(), (_, 0x12) => "한".into(),
+        _ => { use windows::Win32::Globalization::*; let mut b = [0u16; 128]; let l = unsafe { GetLocaleInfoW(id, LOCALE_SISO639LANGNAME, Some(&mut b)) }; let g = String::from_utf16_lossy(&b[..(l as usize).saturating_sub(1)]).to_uppercase(); if g.is_empty() { "?".into() } else { g } } })
 }
 /// a switch inside one window; another window with another language is not a switch
 pub fn language() {
@@ -83,6 +84,7 @@ pub fn language() {
             if r.recv_timeout(Duration::from_secs(1)).is_ok() { std::thread::sleep(Duration::from_millis(120)); while r.try_recv().is_ok() {} } if LOCKED.load(Relaxed) { last = None; continue; }
             let h = GetForegroundWindow(); if h.0.is_null() { continue; } let id = GetKeyboardLayout(GetWindowThreadProcessId(h, None)).0 as usize as u32 & 0xffff; if id == 0 { continue; } let mut native = true;
             if id & 0x3ff == 4 { let ime = ImmGetDefaultIMEWnd(h); let ask = |k: usize| { let mut o = 0usize; (SendMessageTimeoutW(ime, 0x283, WPARAM(k), LPARAM(0), SMTO_ABORTIFHUNG, 40, Some(&mut o)).0 != 0).then_some(o) }; match ask(5) { None => continue, Some(0) => native = false, _ => match ask(1) { None => continue, Some(m) => native = m & 1 != 0 } } }
+            if let Note::Input(c) = input(id, native) { *CODE.hold() = c; }
             let now = (h.0 as isize, id, native); if let Some(l) = last { if l.0 == now.0 && l != now { note(input(id, native)); } } last = Some(now);
         }
     });
@@ -200,20 +202,32 @@ impl windows::Win32::Media::MediaFoundation::IMFSensorActivitiesReportCallback_I
     } }
 }
 pub fn call_app(users: &[String]) -> Option<String> { users.iter().find_map(|u| { let l = u.to_lowercase(); if l.contains("whatsapp") { Some("WhatsApp".into()) } else if l.contains("discord") { Some("Discord".into()) } else { None } }) }
+/// the name of a Google Meet call in the title of a browser window: its code, or the name of the meeting
+fn meeting(title: &str) -> Option<String> {
+    let t = title.strip_prefix("Google Meet - ").unwrap_or(title); let t = t.strip_prefix("Meet – ").or(t.strip_prefix("Meet - "))?; let is = |s: &str| ["Chrome", "Edge", "Firefox", "Brave", "Opera", "Vivaldi", "Chromium"].iter().any(|b| s.contains(b));
+    let end = [" - ", " — "].iter().filter_map(|d| t.rfind(d)).max().filter(|i| is(&t[*i..])).unwrap_or(t.len()); Some(t[..end].trim().to_string()).filter(|s| !s.is_empty())
+}
+/// the Meet window and the name of its call. Only the open tab gives a window its title, so what was found once stays while the browser uses the microphone
+pub static MEET: std::sync::Mutex<Option<(isize, String)>> = std::sync::Mutex::new(None);
+fn meet(users: &[String]) -> Option<String> {
+    let mut m = MEET.hold(); if !users.iter().any(|u| { let l = u.to_lowercase(); ["chrome", "msedge", "firefox", "brave", "opera", "vivaldi"].iter().any(|b| l.contains(b)) }) { *m = None; return None; }
+    if m.is_none() { unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL { if IsWindowVisible(h).as_bool() { if let Some(n) = meeting(&title(h).0) { *(l.0 as *mut Option<(isize, String)>) = Some((h.0 as isize, n)); return FALSE; } } TRUE } let _ = unsafe { EnumWindows(Some(each), LPARAM(&mut *m as *mut _ as isize)) }; }
+    m.as_ref().map(|_| "Google Meet".into())
+}
 pub fn privacy() {
     small_thread("privacy", || unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED); let _ = windows::Win32::Media::MediaFoundation::MFStartup(windows::Win32::Media::MediaFoundation::MF_VERSION, windows::Win32::Media::MediaFoundation::MFSTARTUP_LITE); let Ok(wake) = CreateEventW(None, false, false, None) else { return log("privacy: no event, so the dots are off") };
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED); if has_media() { let _ = windows::Win32::Media::MediaFoundation::MFStartup(windows::Win32::Media::MediaFoundation::MF_VERSION, windows::Win32::Media::MediaFoundation::MFSTARTUP_LITE); } let Ok(wake) = CreateEventW(None, false, false, None) else { return log("privacy: no event, so the dots are off") };
         let mut k = HKEY::default(); let reg = RegOpenKeyExW(HKEY_CURRENT_USER, w!("Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore"), 0, KEY_NOTIFY | KEY_READ, &mut k).is_ok();
         let e: Option<IMMDeviceEnumerator> = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok(); let cams = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
         let cb: windows::Win32::Media::MediaFoundation::IMFSensorActivitiesReportCallback = CamCb(cams.clone(), wake.0 as isize).into();
-        let _watch = windows::Win32::Media::MediaFoundation::MFCreateSensorActivityMonitor(&cb).and_then(|w| w.Start().map(|_| w)).map_err(|x| log(&format!("camera in use: {x}")));
+        let _watch = has_media().then(|| windows::Win32::Media::MediaFoundation::MFCreateSensorActivityMonitor(&cb).and_then(|w| w.Start().map(|_| w)).map_err(|x| log(&format!("camera in use: {x}"))));
         let mut last = (false, false, false, false, None); let mut armed = false;
         loop {
             // armed before reading, so no change is missed
             if reg && !armed { armed = RegNotifyChangeKeyValue(k, true, REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_CHANGE_NAME, wake, true).is_ok(); }
             let mut m = in_use("microphone"); if let Some(e) = &e { m.extend(mics(e)); } let on = cams.hold().clone(); let c = camera_on(&on, any_runs) || !in_use("webcam").is_empty(); let films = || { let mut f = in_use("graphicsCaptureProgrammatic"); f.extend(in_use("graphicsCaptureWithoutBorder")); f };
             // a screenshot is over at once and gets no dot
-            let mut f = films(); if !f.is_empty() && !last.2 { std::thread::sleep(Duration::from_millis(1200)); f = films(); if !f.is_empty() { log(&format!("screen recorded by {}", f.join(", "))); } } let screen = !f.is_empty(); let now = (c, !m.is_empty(), screen, !in_use("location").is_empty(), call_app(&m));
+            let mut f = films(); if !f.is_empty() && !last.2 { std::thread::sleep(Duration::from_millis(1200)); f = films(); if !f.is_empty() { log(&format!("screen recorded by {}", f.join(", "))); } } let screen = !f.is_empty(); let now = (c, !m.is_empty(), screen, !in_use("location").is_empty(), call_app(&m).or_else(|| meet(&m)));
             if now != last { last = now.clone(); send(Ev::Privacy { cam: now.0, mic: now.1, screen: now.2, place: now.3, call: now.4 }); }
             // the microphone has no message for this, so it is looked at every 2 s
             if WaitForSingleObject(wake, 2000) == WAIT_OBJECT_0 { armed = false; std::thread::sleep(Duration::from_millis(250)); }
@@ -276,6 +290,8 @@ pub fn use_speaker(id: &str) -> bool { unsafe { let r = CoCreateInstance::<_, IP
 pub fn app_icon(id: &HSTRING) -> isize { unsafe {
     use windows::Win32::UI::Shell::*; SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(&HSTRING::from(format!("shell:AppsFolder\\{id}")), None).and_then(|f| f.GetImage(SIZE { cx: 96, cy: 96 }, SIIGBF_ICONONLY)).map_or(0, |b| b.0 as isize)
 } }
+/// the lines of a notification. Some programs put a line break into the title: the first line is the title, the rest the text
+fn said(t: impl Iterator<Item = String>) -> Vec<String> { t.flat_map(|s| s.lines().map(|l| l.trim().to_string()).collect::<Vec<_>>()).filter(|l| !l.is_empty()).collect() }
 pub fn toasts() {
     small_thread("toasts", || {
         use windows::UI::Notifications::{Management::*, *}; unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
@@ -285,7 +301,7 @@ pub fn toasts() {
             let v: Vec<UserNotification> = soon(l.GetNotificationsAsync(NotificationKinds::Toast))?.into_iter().collect(); let ids: Vec<u32> = v.iter().filter_map(|n| n.Id().ok()).collect();
             if let Some(old) = &seen { for n in v.iter().filter(|n| n.Id().map_or(false, |i| !old.contains(&i))) {
                 let Ok(app) = n.AppInfo().and_then(|a| a.DisplayInfo()).and_then(|d| d.DisplayName()) else { continue }; let app = app.to_string();
-                let t: Vec<String> = n.Notification().and_then(|n| n.Visual()).and_then(|v| v.GetBinding(&KnownNotificationBindings::ToastGeneric()?)).and_then(|b| b.GetTextElements()).map(|e| e.into_iter().filter_map(|x| x.Text().ok()).map(|s| s.to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default();
+                let t: Vec<String> = n.Notification().and_then(|n| n.Visual()).and_then(|v| v.GetBinding(&KnownNotificationBindings::ToastGeneric()?)).and_then(|b| b.GetTextElements()).map(|e| said(e.into_iter().filter_map(|x| x.Text().ok()).map(|s| s.to_string()))).unwrap_or_default();
                 if let Some(who) = ringing(&app, &t) { send(Ev::Ring(app, who)); continue; }
                 let icon = n.AppInfo().and_then(|a| a.DisplayInfo()).and_then(|d| d.GetLogo(windows::Foundation::Size { Width: 96.0, Height: 96.0 })).and_then(|l| read_stream(&l)).ok(); let pic = n.AppInfo().and_then(|a| a.AppUserModelId()).map_or(0, |id| app_icon(&id)); let back = n.AppInfo().and_then(|a| a.AppUserModelId()).map(|id| crate::work::back(&id.to_string(), n.Id().unwrap_or(0), n.AppInfo().and_then(|a| a.Package()).and_then(|p| p.InstalledLocation()).and_then(|f| f.Path()).ok().map(|p| p.to_string().into()))).unwrap_or_default(); send(Ev::Toast(app, t.first().cloned().unwrap_or_default(), t.get(1..).unwrap_or_default().join("\n"), icon, pic, back));
             } }
@@ -410,6 +426,41 @@ pub fn quick_share_status(s: &str) -> Option<Share> {
     let ok = st == "kComplete"; let over = ok || if r.contains("is_final_status: ") { r.contains("is_final_status: 1") } else { !matches!(st, "kInProgress" | "kConnecting" | "kAwaitingRemoteAcceptance" | "kAwaitingLocalConfirmation") }; let into = line.split("destination_directory=").nth(1).map(|d| d.trim().to_string()).filter(|d| line.contains("is_incoming: 1") && !d.is_empty());
     Some(Share { run: !over && st != "kUnknown", ok, pct, into })
 }
+/// a phone that waits for your answer: its name and its PIN. Some(None) = it does not wait any more
+pub fn quick_share_offer(s: &str) -> Option<Option<(String, String)>> {
+    let i = s.rfind("status: k")?; let a = s[..i].rfind('\n').map_or(0, |n| n + 1); let line = s[a..].lines().next()?; if !line.contains("status: kAwaitingLocalConfirmation") || !line.contains("is_incoming: 1") { return Some(None); }
+    let part = |from: &str, to: &str| line.split(from).nth(1).and_then(|x| x.split(to).next()).map(|x| x.trim().to_string()).filter(|x| !x.is_empty()); Some(part("device_name: ", ", device_id:").zip(part("token: ", ",")))
+}
+/// the PIN of the phone that waits now
+static WAITS: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+/// presses Accept or Decline where Quick Share itself asks: in its notification, or in its window. Only a question with the same PIN counts
+unsafe fn press_share(pin: &str, take: bool) -> Result<bool> {
+    let a: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_ALL)?; let any = a.CreateTrueCondition()?; let top = a.GetRootElement()?.FindAll(TreeScope_Children, &any)?;
+    for i in 0..top.Length()? {
+        let w = top.GetElement(i)?; let h = w.CurrentNativeWindowHandle().unwrap_or_default(); let class = w.CurrentClassName().unwrap_or_default().to_string(); let exe = exe_of(h).to_lowercase(); if class != "Google.Windows.NearbyShare" && !exe.starts_with("shellexperiencehost") { continue; }
+        let all = w.FindAll(TreeScope_Descendants, &any)?; let all: Vec<IUIAutomationElement> = (0..all.Length()?.min(300)).filter_map(|i| all.GetElement(i).ok()).collect(); let name = |e: &IUIAutomationElement| e.CurrentName().map(|s| s.to_string()).unwrap_or_default();
+        if !all.iter().any(|e| name(e).split(|c: char| !c.is_ascii_alphanumeric()).any(|w| w == pin)) { continue; }
+        let buttons: Vec<_> = all.iter().filter(|e| e.CurrentControlType().map_or(false, |t| t == UIA_ButtonControlTypeId)).collect();
+        // the notification has its two buttons in this order, whatever its language is; in the window they go by name
+        let verbs: Vec<_> = buttons.iter().filter(|e| e.CurrentAutomationId().map_or(false, |s| s == "VerbButton")).collect(); let said = |e: &IUIAutomationElement| { let n = name(e).to_lowercase(); if take { n == "accept" || n == "接受" } else { n == "decline" || n == "拒绝" } };
+        let hit: Option<&IUIAutomationElement> = if verbs.len() == 2 { Some(verbs[!take as usize]) } else { buttons.iter().find(|e| said(e)).copied() }; if let Some(e) = hit { e.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)?.Invoke()?; return Ok(true); }
+    }
+    Ok(false)
+}
+/// answers the phone. If the button cannot be pressed, or nothing happens, Quick Share opens, so you can answer there
+pub fn answer_share(pin: String, take: bool) { small_thread("quick share answer", move || unsafe {
+    let _ = CoInitializeEx(None, COINIT_MULTITHREADED); let r = press_share(&pin, take); log(&format!("Quick Share: {}, {}", if take { "accept" } else { "decline" }, match &r { Ok(true) => "pressed".into(), Ok(false) => "no button found".into(), Err(e) => e.to_string() }));
+    if matches!(r, Ok(true)) { std::thread::sleep(Duration::from_millis(2500)); } if WAITS.hold().as_ref() == Some(&pin) { log("Quick Share: still waiting, its window opens"); open(&crate::app::quick_share_exe().to_string_lossy()); }
+}); }
+/// Do Not Disturb of Windows, its own switch as well as its automatic rules. Windows has no open call for it, only this signal, which Quick Share and others use too
+pub fn dnd() { unsafe {
+    unsafe extern "system" fn changed(_: u64, _: u32, _: *const u8, _: *const u8, b: *const u8, n: u32) -> i32 {
+        static LAST: AtomicU32 = AtomicU32::new(9); if b.is_null() || n < 4 { return 0; } let v = (b as *const u32).read_unaligned(); let on = v != 0; if LAST.swap(on as u32, Relaxed) != on as u32 { log(&format!("do not disturb: {}", if on { "on" } else { "off" })); send(Ev::Dnd(on)); } 0
+    }
+    type Sub = unsafe extern "system" fn(*mut *mut u8, u64, u32, unsafe extern "system" fn(u64, u32, *const u8, *const u8, *const u8, u32) -> i32, *const u8, *const u8, u32, u32) -> i32;
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress}; let Some(f) = GetModuleHandleW(w!("ntdll.dll")).ok().and_then(|m| GetProcAddress(m, windows::core::s!("RtlSubscribeWnfStateChangeNotification"))) else { return log("do not disturb: this Windows does not say") };
+    let f: Sub = std::mem::transmute(f); let mut s = std::ptr::null_mut(); let r = f(&mut s, 0x0D83063EA3BF1C75, 0, changed, std::ptr::null(), std::ptr::null(), 0, 0); if r != 0 { log(&format!("do not disturb: {r:#x}")); }
+} }
 /// the files that came into `dir` since `from`, the newest first. Quick Share gives a file the dates it had on the phone, also the one of its making; only the change time that NTFS keeps for itself says when it came
 fn arrived(dir: &std::path::Path, from: std::time::SystemTime) -> Vec<std::path::PathBuf> {
     use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle}; use windows::Win32::Storage::FileSystem::*; let from = from.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as i64 / 100) + 116_444_736_000_000_000;
@@ -421,7 +472,8 @@ pub fn quick_share() {
     small_thread("quickshare", move || on_write(&f, || {
         use std::io::*; let Ok(mut h) = std::fs::File::open(&f) else { return }; let len = h.metadata().map_or(0, |m| m.len()); if len < pos { pos = 0; } if len == pos || h.seek(SeekFrom::Start(pos)).is_err() { return; }
         let mut b = vec![]; let _ = h.take(4 << 20).read_to_end(&mut b); pos += b.len() as u64;
-        if let Some(x) = quick_share_status(&String::from_utf8_lossy(&b)) {
+        let b = String::from_utf8_lossy(&b); if let Some(o) = quick_share_offer(&b) { let pin = o.as_ref().map(|o| o.1.clone()); if std::mem::replace(&mut *WAITS.hold(), pin.clone()) != pin { send(Ev::Offer(o)); } }
+        if let Some(x) = quick_share_status(&b) {
             let g = |t: f32, d| Prog { id: "qs".into(), title: "Quick Share".into(), sub: String::new(), t: Some(t), done: d, at: 0.0, from: 0.0 }; let now = std::time::SystemTime::now(); if x.run && began.is_none() { began = Some(now - Duration::from_secs(3)); }
             // a small file can be here before we saw it start
             if x.ok { if let Some(d) = &x.into { let v = arrived(std::path::Path::new(d), began.unwrap_or(now - Duration::from_secs(15))); if !v.is_empty() { send(Ev::Received(v)); } } }
@@ -572,7 +624,18 @@ mod tests {
     /// prints what this PC says: cargo test --release players -- --ignored --nocapture
     #[test] #[ignore] fn players() { unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); } for a in ["Chrome", "MSEdge", "Spotify.exe", "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "ytm-rs.exe", "nothing.at.all"] { println!("{a}: name {:?}, window {}", player_name(a), player_window(a, "").is_some()); } }
     #[test] fn the_desktop_is_no_fullscreen_app() { for e in ["WacOSShell.exe", "explorer.exe", "SearchHost.exe"] { assert!(is_desktop(e), "{e}"); } for e in ["vlc.exe", "chrome.exe", "", "game.exe"] { assert!(!is_desktop(e), "{e}"); } }
-    #[test] fn input_names() { let n = |a: &str, b: &str| Note::Input(a.into(), b.into()); assert_eq!(input(0x4409, true), n("A", "English – ABC")); assert_eq!(input(0x804, false), n("英", "拼音 – 英文")); assert_eq!(input(0x404, true), n("注", "繁體中文 – 注音")); assert_eq!(input(0x43E, true), n("MS", "Melayu")); }
+    #[test] #[ignore = "asks one question with your Claude account"] fn claude_answers() { let r = crate::brain::answer("What is 2 + 3? Say only the number.", &[]).unwrap(); assert!(r.text.contains('5'), "{}", r.text); }
+    #[test] #[ignore = "reads this PC"] fn says_whether_windows_is_silent() { let r = channel(); super::dnd(); std::thread::sleep(std::time::Duration::from_secs(1)); assert!(matches!(r.try_recv(), Ok(Ev::Dnd(_)))); }
+    #[test] fn a_phone_asks_with_its_name_and_pin() {
+        let l = |s: &str, i: u8| format!("x\nI1230 OnTransferUpdate: Target updated. share_target=ShareTarget<id: 2, type: 1, device_name: Sam's phone, blue, device_id: 7MIA, is_known: 0, is_incoming: {i}, for_self_share: 0>, metadata=TransferMetadata<usage: Sharing, status: {s}, is_final_status: 0, progress: 0.00, token: 2044, is_original: 0>, destination_directory=D:\\x\\\n");
+        use super::quick_share_offer as o; assert_eq!(o(&l("kAwaitingLocalConfirmation", 1)), Some(Some(("Sam's phone, blue".into(), "2044".into())))); assert_eq!(o(&l("kAwaitingLocalConfirmation", 0)), Some(None)); assert_eq!(o(&l("kInProgress", 1)), Some(None)); assert_eq!(o("nothing"), None);
+    }
+    #[test] fn a_meet_call_has_a_name() {
+        use super::meeting as m; assert_eq!(m("Meet – abc-defg-hij - Google Chrome").as_deref(), Some("abc-defg-hij")); assert_eq!(m("Google Meet - Meet – Team - weekly").as_deref(), Some("Team - weekly")); assert_eq!(m("Meet – Study group — Mozilla Firefox").as_deref(), Some("Study group"));
+        for s in ["Google Meet - Google Chrome", "Meet the team - Google Chrome", "Meet – ", ""] { assert_eq!(m(s), None, "{s}"); }
+    }
+    #[test] fn a_title_of_two_lines_is_a_title_and_a_text() { assert_eq!(super::said(["MEMORY OPTIMIZED\r\nReason: Low memory".to_string(), " ".into(), "now".into()].into_iter()), ["MEMORY OPTIMIZED", "Reason: Low memory", "now"]); }
+    #[test] fn input_names() { let n = |a: &str| Note::Input(a.into()); assert_eq!(input(0x4409, true), n("EN")); assert_eq!(input(0x804, false), n("英")); assert_eq!(input(0x404, true), n("注")); assert_eq!(input(0x43E, true), n("MS")); }
     #[test] fn call_window_texts() { let t = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>(); assert_eq!(caller(&t(&["WhatsApp", "Close", "Ana", "Voice call", "Accept"])), Some("Ana".into())); assert_eq!(caller(&t(&["WhatsApp", "Voice call", "Accept"])), Some("WhatsApp call".into())); assert_eq!(caller(&t(&["Ana", "Voice call", "End call"])), None); assert_eq!(caller(&t(&["Ana", "Accept"])), None); }
     /// reads a window made for the test, titled "island-call-test"
     #[test] #[ignore] fn reads_a_window() { unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); let h = FindWindowW(None, &HSTRING::from("island-call-test")).unwrap(); let v = texts(h); println!("{v:?}"); assert_eq!(caller(&v), Some("Ana".into())); } }

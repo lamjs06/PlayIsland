@@ -14,7 +14,7 @@ struct Film { out: ID3D11Texture2D, inn: ID3D11Texture2D, copy: ID3D11Texture2D,
 impl Video {
     /// `v` is an empty layer of the lock window. `film`: the page draws the frames, and the layer stays empty. `at`: seconds to start from
     pub fn new(g: &Gfx, file: &Path, dc: &IDCompositionDevice, v: IDCompositionVisual, size: (u32, u32), film: bool, at: f64) -> Result<Video> { unsafe {
-        MFStartup(MF_VERSION, MFSTARTUP_FULL)?; let mut d = None; D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, None, D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut d), None, None)?;
+        if !has_media() { return Err(Error::empty()); } MFStartup(MF_VERSION, MFSTARTUP_FULL)?; let mut d = None; D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, None, D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut d), None, None)?;
         let d: ID3D11Device = d.ok_or_else(Error::empty)?; let _ = d.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true); let (mut t, mut m) = (0, None); MFCreateDXGIDeviceManager(&mut t, &mut m)?; let m = m.ok_or_else(Error::empty)?; m.ResetDevice(&d, t)?;
         let ready = Arc::new(AtomicBool::new(false)); let tell: IMFMediaEngineNotify = Tell(ready.clone()).into(); let mut a = None; MFCreateAttributes(&mut a, 4)?; let a = a.ok_or_else(Error::empty)?;
         a.SetUnknown(&MF_MEDIA_ENGINE_CALLBACK, &tell)?; a.SetUnknown(&MF_MEDIA_ENGINE_DXGI_MANAGER, &m)?; if !film { a.SetUnknown(&MF_MEDIA_ENGINE_PLAYBACK_VISUAL, &v)?; } a.SetUINT32(&MF_MEDIA_ENGINE_VIDEO_OUTPUT_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM.0 as u32)?;

@@ -35,10 +35,11 @@ fn header() -> Vec<u8> {
 struct Tap { id: String, c: IAudioClient, r: IAudioCaptureClient }
 impl Drop for Tap { fn drop(&mut self) { unsafe { let _ = self.c.Stop(); } } }
 fn speaker(e: &IMMDeviceEnumerator) -> Result<(IMMDevice, String)> { unsafe { let d = e.GetDefaultAudioEndpoint(eRender, eConsole)?; let p = d.GetId()?; let s = p.to_string().unwrap_or_default(); CoTaskMemFree(Some(p.0 as _)); Ok((d, s)) } }
-fn tap(e: &IMMDeviceEnumerator) -> Result<Tap> { unsafe {
-    let (d, id) = speaker(e)?; let c: IAudioClient = d.Activate(CLSCTX_ALL, None)?;
+fn tap(e: &IMMDeviceEnumerator) -> Result<Tap> { let (d, id) = speaker(e)?; listen(&d, id, AUDCLNT_STREAMFLAGS_LOOPBACK) }
+fn listen(d: &IMMDevice, id: String, how: u32) -> Result<Tap> { unsafe {
+    let c: IAudioClient = d.Activate(CLSCTX_ALL, None)?;
     let f = WAVEFORMATEX { wFormatTag: WAVE_FORMAT_PCM as u16, nChannels: 2, nSamplesPerSec: RATE as u32, nAvgBytesPerSec: RATE as u32 * FRAME as u32, nBlockAlign: FRAME as u16, wBitsPerSample: 16, cbSize: 0 };
-    c.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, 20_000_000, 0, &f, None)?;
+    c.Initialize(AUDCLNT_SHAREMODE_SHARED, how | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, 20_000_000, 0, &f, None)?;
     let r = c.GetService()?; c.Start()?; Ok(Tap { id, c, r })
 } }
 impl Tap {
@@ -52,6 +53,37 @@ impl Tap {
     } }
 }
 
+/// how loud the microphone was in each tenth of a second, 0 to 1, the newest last; and how many tenths there were
+static LEVELS: std::sync::Mutex<(Vec<f32>, usize)> = std::sync::Mutex::new((vec![], 0));
+pub const KEPT: usize = 32;
+pub fn levels() -> (Vec<f32>, usize) { let l = LEVELS.lock().unwrap_or_else(|p| p.into_inner()); (l.0.clone(), l.1) }
+/// quiet speech is about 0.3, loud speech 1
+fn loud(b: &[u8]) -> f32 { let n = (b.len() / 2).max(1) as f64; let s: f64 = b.chunks_exact(2).map(|c| { let v = i16::from_le_bytes([c[0], c[1]]) as f64 / 32768.0; v * v }).sum(); let db = 10.0 * (s / n).max(1e-9).log10(); ((db + 52.0) / 36.0).clamp(0.0, 1.0) as f32 }
+/// takes the sound in pieces of a tenth of a second
+struct Meter(Vec<u8>);
+impl Meter {
+    fn new() -> Meter { *LEVELS.lock().unwrap_or_else(|p| p.into_inner()) = (vec![], 0); Meter(vec![]) }
+    fn hear(&mut self, b: &[u8]) { self.0.extend_from_slice(b); let step = RATE as usize / 10 * FRAME; while self.0.len() >= step { let v = loud(&self.0[..step]); self.0.drain(..step); let mut l = LEVELS.lock().unwrap_or_else(|p| p.into_inner()); l.0.push(v); if l.0.len() > KEPT { l.0.remove(0); } l.1 += 1; } }
+}
+/// only measures the microphone, for the glass ball. Nothing is kept
+pub fn level_while(on: impl Fn() -> bool + Send + 'static) { small_thread("level", move || {
+    unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); } let mut m = Meter::new(); let tap = || -> Result<Tap> { let e: IMMDeviceEnumerator = unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }?; listen(&unsafe { e.GetDefaultAudioEndpoint(eCapture, eConsole) }?, String::new(), 0) };
+    let Ok(t) = tap() else { return }; let mut b = vec![]; while on() { b.clear(); if t.read(&mut b).is_err() { return; } m.hear(&b); std::thread::sleep(Duration::from_millis(20)); }
+}); }
+/// a voice recording: the microphone goes into a WAV file until the switch is set. None = there is no microphone, or no place for the file
+pub fn voice(path: &std::path::Path) -> Option<std::sync::Arc<std::sync::atomic::AtomicBool>> {
+    use std::{io::{Seek, SeekFrom}, sync::{atomic::{AtomicBool, Ordering::Relaxed}, mpsc::channel, Arc}}; let stop = Arc::new(AtomicBool::new(false)); let (s, path) = (stop.clone(), path.to_path_buf()); let (tx, rx) = channel();
+    small_thread("voice", move || {
+        unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
+        let start = || -> std::result::Result<(Tap, std::fs::File), String> { let e: IMMDeviceEnumerator = unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }.map_err(|e| e.to_string())?; let d = unsafe { e.GetDefaultAudioEndpoint(eCapture, eConsole) }.map_err(|e| e.to_string())?; let t = listen(&d, String::new(), 0).map_err(|e| e.to_string())?; let mut f = std::fs::File::create(&path).map_err(|e| e.to_string())?; f.write_all(&header()).map_err(|e| e.to_string())?; Ok((t, f)) };
+        let (t, mut f) = match start() { Ok(x) => { let _ = tx.send(true); x } Err(e) => { log(&format!("voice recording: {e}")); let _ = tx.send(false); return; } }; let (mut n, mut buf) = (0u64, vec![]); let mut m = Meter::new();
+        // shortcut: a WAV file ends at 4 GB, 6 hours; use RF64 if anybody ever needs more
+        while !s.load(Relaxed) && n < 4_000_000_000 { buf.clear(); if t.read(&mut buf).is_err() || f.write_all(&buf).is_err() { log("voice recording: it stopped by itself"); break; } m.hear(&buf); n += buf.len() as u64; std::thread::sleep(Duration::from_millis(20)); }
+        // now the length is known. Without it the file still plays, for example after a crash
+        for (at, v) in [(4, n as u32 + 36), (40, n as u32)] { let _ = f.seek(SeekFrom::Start(at)).and_then(|_| f.write_all(&v.to_le_bytes())); } drop(f); crate::events::send(crate::events::Ev::Spoken(path));
+    });
+    rx.recv_timeout(Duration::from_secs(3)).unwrap_or(false).then_some(stop)
+}
 /// runs until ffmpeg closes its end: it must get sound until then, or it waits and cannot finish the file
 fn feed(mut pipe: std::fs::File, start: Instant) {
     use std::os::windows::io::AsRawHandle; unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
@@ -74,6 +106,8 @@ fn feed(mut pipe: std::fs::File, start: Instant) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn loudness() { let t = |a: f64| (0..4800).flat_map(|i| { let v = ((i as f64 * 0.3).sin() * a * 32767.0) as i16; [v.to_le_bytes(), v.to_le_bytes()].concat() }).collect::<Vec<u8>>(); assert_eq!(loud(&t(0.0)), 0.0); let (a, b) = (loud(&t(0.01)), loud(&t(0.2))); assert!(a > 0.1 && a < 0.4 && b > 0.9, "{a} {b}"); }
+    #[test] fn the_lengths_stand_where_a_wav_file_has_them() { let h = header(); assert_eq!((h.len(), &h[4..8], &h[36..40], &h[40..44]), (44, &[0xff; 4][..], &b"data"[..], &[0xff; 4][..])); }
     #[test] fn gaps_are_filled_by_the_clock() {
         assert_eq!(gap(48000, 48000 + 1900, 0), 0); // a little behind: sound may be on its way
         assert_eq!(gap(0, 48000, 0), 48000 - 960); assert_eq!(gap(0, 48000, 480), 48000 - 480); // sound after a pause lands at its own time

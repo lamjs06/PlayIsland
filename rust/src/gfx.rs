@@ -68,7 +68,7 @@ impl Gfx {
             let mut d3d = None;
             // adapter 0 is the one that drives the screen; the RTX stays asleep
             let hw = D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut d3d), None, None);
-            if hw.is_err() { D3D11CreateDevice(None, D3D_DRIVER_TYPE_WARP, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut d3d), None, None)?; }
+            if hw.is_err() || std::env::var_os("PLAYISLAND_WARP").is_some() { D3D11CreateDevice(None, D3D_DRIVER_TYPE_WARP, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut d3d), None, None)?; }
             let d3d: ID3D11Device = d3d.ok_or(E_FAIL)?;
             let f: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
             let dev = f.CreateDevice(&d3d.cast::<IDXGIDevice>()?)?;
@@ -86,6 +86,8 @@ impl Gfx {
         unsafe { let c = self.dev.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?; c.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE); Ok(c) }
     }
     /// a rectangle with the continuous corners of Apple: they begin to bend earlier than a circle and cut off as much. `k` 0 is the plain circle
+    /// a closed shape through these points
+    pub fn outline(&self, p: &[(f32, f32)]) -> Result<ID2D1Geometry> { unsafe { let g = self.f.CreatePathGeometry()?; let s = g.Open()?; let v = |a: (f32, f32)| D2D_POINT_2F { x: a.0, y: a.1 }; s.BeginFigure(v(p[0]), D2D1_FIGURE_BEGIN_FILLED); for q in &p[1..] { s.AddLine(v(*q)); } s.EndFigure(D2D1_FIGURE_END_CLOSED); s.Close()?; g.cast() } }
     pub fn skin(&self, q: R, rad: f32, k: f32) -> Result<ID2D1Geometry> { unsafe {
         let most = (q.w.min(q.h) / 2.0).max(0.5); let rad = rad.clamp(0.5, most); let e = (rad * (1.0 + 0.28 * k)).min(most); let n = -std::f32::consts::LN_2 / (1.0 - 0.29289 * rad / e).ln();
         let g = self.f.CreatePathGeometry()?; let s = g.Open()?; let mut v = vec![];
@@ -343,6 +345,8 @@ impl<'a> Pen<'a> {
         for (w, s) in [(7.0, 0.05), (3.6, 0.13), (1.3, 0.78)] { let i = q.inset(w / 2.0); let Ok(g) = self.g.skin(i, rad - w / 2.0, k) else { return };
             if let Some(b) = self.grad_brush(i, &[(0.0, WHITE.a(0.07 * s * a)), (at(1.7), WHITE.a(0.1 * s * a)), (at(0.75), WHITE.a(0.42 * s * a)), (at(0.12), WHITE.a(s * a)), (1.0, WHITE.a(s * a))], false) { unsafe { self.c.DrawGeometry(&g, &b, w, None) } } }
     }
+    /// a line round any shape, coloured from top to bottom of `q`
+    pub fn edge_grad(&self, g: &ID2D1Geometry, q: R, stops: &[(f32, C)], w: f32) { if let Some(b) = self.grad_brush(q, stops, false) { unsafe { self.c.DrawGeometry(g, &b, w, None) } } }
     pub fn fill_shape(&self, g: &ID2D1Geometry, c: C) { unsafe { self.c.FillGeometry(g, self.b(c), None) } }
     /// the light on the edge of any piece of glass, as `rim` has it on a drop. `q`: from its top to its bottom
     pub fn edge_of(&self, g: &ID2D1Geometry, q: R, a: f32) { if let Some(b) = self.grad_brush(q, &[(0.0, WHITE.a(0.75 * a)), (0.35, WHITE.a(0.16 * a)), (0.7, WHITE.a(0.14 * a)), (1.0, WHITE.a(0.5 * a))], false) { unsafe { self.c.DrawGeometry(g, &b, 1.2, None) } } }

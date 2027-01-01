@@ -1,7 +1,7 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
-mod agents; mod anim; mod app; mod auth; mod balls; mod bars; mod behind; mod blur; mod buds; mod clip; mod connect; mod covers; mod discord; mod events; mod gfx; mod glance; mod digits; mod drop; mod ears;
+mod agents; mod anim; mod app; mod ask; mod auth; mod balls; mod bars; mod behind; mod blur; mod brain; mod buds; mod clip; mod connect; mod covers; mod discord; mod events; mod gfx; mod glance; mod digits; mod drop; mod ears;
 mod glass; mod island; mod jelly; mod lang; mod lenovo; mod live; mod lock; mod lyrics; mod material; mod media; mod model; mod mouse; mod needs;
-mod pip; mod notes; mod online; mod queue; mod remove; mod shots; mod signs; mod sound; mod spring; mod stack; mod sys; mod tools; mod util; mod video; mod views; mod work;
+mod pip; mod orb; mod pointer; mod quick; mod notes; mod online; mod queue; mod remove; mod shots; mod signs; mod sound; mod speech; mod spring; mod stack; mod sys; mod tools; mod util; mod video; mod views; mod work;
 #[cfg(test)] mod promo;
 use std::path::PathBuf;
 fn main() {
@@ -9,10 +9,11 @@ fn main() {
     if let Some(n) = next("--hook") { return agents::hook(&n, arg("--hook").and_then(|i| a.get(i + 2)).cloned()); }
     if let Some(s) = next("--approve") { return agents::approve(s == "on"); }
     if arg("--keys").is_some() { return lenovo::probe(); }
+    if let Some(q) = next("--ask") { return brain::probe(&q); }
     if arg("--statusline").is_some() { return agents::status_line(); }
     if a.get(1).map_or(false, |s| s.ends_with("shots")) {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); } let g = gfx::Gfx::new().expect("graphics"); let p = |i: usize| a.get(i).map(PathBuf::from);
-        if a[1] == "--shots" { shots::run(&g, &p(2).unwrap(), p(3).as_deref()) } else { shots::lock(&g, &p(2).unwrap(), &p(3).unwrap(), p(4).as_deref(), arg("glass").is_some()) } return;
+        if a[1] == "--shots" && arg("orb").is_some() { shots::orbs(&g, &p(2).unwrap(), None) } else if a[1] == "--shots" && arg("cards").is_some() { shots::asked(&g, &p(2).unwrap(), None) } else if a[1] == "--shots" { shots::run(&g, &p(2).unwrap(), p(3).as_deref()) } else { shots::lock(&g, &p(2).unwrap(), &p(3).unwrap(), p(4).as_deref(), arg("glass").is_some()) } return;
     }
     // after a crash, also one that Windows saw: later each time, and not for ever. The stopped copy still holds the name for a moment
     if arg("--restarted").is_some() { match util::start_again(&util::data_dir(), util::unix()) {

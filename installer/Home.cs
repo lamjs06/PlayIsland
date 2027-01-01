@@ -87,7 +87,7 @@ partial class SettingsUi
     void ShowIsland(double height, double offset) { ShowIsland(height, offset, false); }
     void ShowIsland(double height, double offset, bool comes)
     {
-        prevH = height; prevY = offset; if (stage == null || bar == null) return; played++; const double z = 1.35; bool pill = S("shape") == "island"; double gap = pill ? 6 * z : 0, u = 44 * z * height / 100 - 2 * gap; bar.Height = 44 * z;
+        prevH = height; prevY = offset; if (stage == null || bar == null) return; played++; const double z = 1.35; bool pill = S("shape") != "notch"; double gap = pill ? 6 * z : 0, u = 44 * z * height / 100 - 2 * gap; bar.Height = 44 * z;
         // the notch is a pill whose upper part is above the screen
         double more = pill ? 0 : u * 0.45; MorphTo(u * 4.4, u + more, pill ? u / 2 : u * 0.42, gap + offset * z - more); Ease(isl, UIElement.OpacityProperty, On("notch") ? 1 : 0.2, 200, null);
         if (!On("notch")) { act.Children.Clear(); return; } var s = Song(u); s.Margin = new Thickness(0, more, 0, 0); if (comes) { Put(s); return; }
@@ -171,7 +171,7 @@ partial class SettingsUi
         if (runBtn == null) return; bool run = isRunning == true;
         heroTitle.Text = Lang.T(isRunning == null ? "Checking..." : run ? "PlayIsland is on" : Sys.Off ? "PlayIsland is off" : "PlayIsland is stopped"); heroSub.Text = Lang.T(Sys.Off ? "Win + L uses the Windows lock screen." : run ? "Move the mouse to the top of the screen and click the island." : "Press Start to bring the island back.");
         runBtn.Content = Lang.T(run ? "Restart" : "Start"); runBtn.Visibility = lockBtn.Visibility = Sys.Off ? Visibility.Collapsed : Visibility.Visible;
-        links["island"].Text = Lang.T(!On("notch") ? "Off" : S("shape") == "island" ? "Floating pill" : "Notch at the top edge"); links["acts"].Text = string.Format(Lang.T("{0} of {1} are on"), acts.Count(a => a.IsChecked == true), acts.Count);
+        links["island"].Text = Lang.T(!On("notch") ? "Off" : S("shape") != "notch" ? "Floating pill" : "Notch at the top edge"); links["acts"].Text = string.Format(Lang.T("{0} of {1} are on"), acts.Count(a => a.IsChecked == true), acts.Count);
         foreach (var g in groups) { int on = g.Value.Count(a => a.IsChecked == true); links[g.Key].Text = on == g.Value.Count ? Lang.T("On") : on == 0 ? Lang.T("Off") : string.Format(Lang.T("{0} of {1} are on"), on, g.Value.Count); }
         links["me"].Text = Name(); links["wall"].Text = Lang.T(S("wallpaper") == "" ? "Desktop" : "Your own"); links["clock"].Text = Lang.T(On("clock") ? "On" : "Off");
         links["look"].Text = Lang.T(!On("lockScreen") ? "Off" : hasFace ? "Opens with Face ID" : "On");
@@ -188,15 +188,16 @@ partial class SettingsUi
     {
         var p = Page("acts", 0xECAA, "#FF2D55", "Activities", "Activities", "What the island may show.");
         var c = Card(p, null); Action<string, string, int, string> group = (key, title, glyph, colour) => { Link(c, key, title, glyph, colour); groups[key] = new List<CheckBox>(); };
-        group("a-music", "Music and messages", 0xE8D6, "#FF2D55"); group("a-pc", "This PC", 0xE7F8, "#0A84FF"); group("a-work", "Work and study", 0xE8FD, "#FF9500"); group("a-tools", "Tools", 0xECAA, "#5E5CE6"); Link(c, "a-facts", "Weather and calendar", 0xE706, "#32ADE6");
+        group("a-music", "Music and messages", 0xE8D6, "#FF2D55"); group("a-pc", "This PC", 0xE7F8, "#0A84FF"); group("a-work", "Work and study", 0xE8FD, "#FF9500"); group("a-tools", "Tools", 0xECAA, "#5E5CE6"); Link(c, "a-ask", "Ask AI", 0xE014, "#AF52DE"); Link(c, "a-quick", "Quick access", 0xE7C9, "#30D158"); Link(c, "a-facts", "Weather and calendar", 0xE706, "#32ADE6");
         Func<string, string, StackPanel> open = (key, title) => { into = key; return Card(Sub(key, "acts", "Activities", title, "Point at one to see it in the island."), null); };
         c = open("a-music", "Music and messages");
         Act(c, "media", "Now playing", null, On("media"));
         Act(c, "alwaysLyrics", "Always show lyrics", "The line that is sung now stays in the pill while music plays. A song without synced lyrics shows the usual pill", S("alwaysLyrics") == "True");
         Act(c, "notifications", "Notifications", "Shows the message for 5 seconds. Rest the pointer on it to answer, click it to open the app", On("notifications"));
+        Act(c, "dnd", "Follow Do Not Disturb", "While Windows is silent, messages do not open. Calls, timers and a low battery still show", On("dnd"));
         Act(c, "codes", "Login codes", "One click copies the code from a notification. The island never shows the digits", On("codes"));
         Act(c, "clipboard", "Copied", "The message, and the clipboard page with your last 24 copies. They stay in memory; only texts you pin are saved, encrypted. Password managers are left out", On("clipboard"));
-        Act(c, "glance", "Small facts when nothing runs", "One icon and one value: date, weather or rain, sunset, next event, a low battery", On("glance"));
+        Act(c, "glance", "Small facts when nothing runs", "One icon and one value: date, weather or rain, sunset, next event, a low battery", S("glance") == "True");
         Act(c, "hello", "Hello", "The island writes hello once after you sign in to Windows", On("hello"));
         c = open("a-pc", "This PC");
         Act(c, "volume", "Volume and brightness", null, On("volume"));
@@ -216,6 +217,7 @@ partial class SettingsUi
         AddRow(c, "Your own figure", "Put PNG pictures with a clear background in this folder: happy, waits, bored, sad, angry and party. With only happy.png it stays the same all evening. Without pictures you see Pip.", Btn("Open folder", () => { System.IO.Directory.CreateDirectory(Sys.P("figure")); System.Diagnostics.Process.Start("explorer.exe", Sys.P("figure")); }));
         c = open("a-tools", "Tools");
         Act(c, "translate", "Translate", "Select text and press Ctrl + Alt + T. The text goes to Google Translate, only when you ask", On("translate"), "Ctrl Alt T");
+        Act(c, "ask", "Ask AI", "Pull the island down or press Ctrl + Alt + J. Your question goes to the AI you chose, only when you press Return", On("ask"), "Ctrl Alt J");
         Act(c, "ocr", "Text Capture", "Press Ctrl + Alt + O and mark a part of the screen. The text is read on this PC", On("ocr"), "Ctrl Alt O");
         Act(c, "notes", "Notes", "A notepad in the island. It stays on this PC", On("notes"));
         Act(c, "teleprompter", "Teleprompter", "Your script under the camera, at a steady speed", On("teleprompter"));
@@ -226,7 +228,101 @@ partial class SettingsUi
         c = Card((StackPanel)((Border)c.Parent).Parent, "Screen recording"); AddRow(c, "Start and stop", "Saved to your Videos folder.", Keys("Ctrl Alt R"));
         AddRow(c, "Record screen sound", "Recordings include what your speakers play, not your microphone. A change counts from the next recording.", Switch(On("recSound"), s => {
             style["recSound"] = s.IsChecked == true; Save(); Say("Record screen sound: " + (s.IsChecked == true ? "on" : "off")); }));
+        AddRow(c, "Island in other recorders", "For OBS and others. The island's own recorder does this by itself.", Switch(style.ContainsKey("inRecs") && On("inRecs"), s => { style["inRecs"] = s.IsChecked == true; Save(); }));
         factsPage = Sub("a-facts", "acts", "Activities", "Weather and calendar", null);
+        BuildQuick(); BuildAsk();
+    }
+    // ---- quick access: what a gesture opens, and the row of pinned tools ----
+    // name (the same as in quick.rs), sign, colour of its tile
+    static readonly string[][] Quick = {
+        new[] { "Ask AI", "E014", "#AF52DE" }, new[] { "Quick note", "E70B", "#FFB800" }, new[] { "Notes", "E70B", "#E8A200" }, new[] { "Timer", "E916", "#FF9500" }, new[] { "Voice recording", "E720", "#FF2D55" }, new[] { "Screen recording", "E002", "#FF3B30" },
+        new[] { "Pinned tools", "E003", "#5E5CE6" }, new[] { "Home", "E80F", "#0A84FF" }, new[] { "Clipboard", "E8C8", "#0A84FF" }, new[] { "Shelf", "E004", "#32ADE6" }, new[] { "Calendar", "E787", "#FF3B30" }, new[] { "Reminder", "EA8F", "#FF9500" },
+        new[] { "Translate", "F2B7", "#30B0C7" }, new[] { "Text Capture", "E00E", "#34C759" }, new[] { "System Stats", "E00C", "#5856D6" }, new[] { "Teleprompter", "E8E4", "#8E8E93" }, new[] { "KeyWipe", "E765", "#5E5CE6" }, new[] { "Breather", "E00D", "#34C759" },
+        new[] { "Stay Awake", "E706", "#FFB800" }, new[] { "Lock", "E72E", "#8E8E93" }, new[] { "Nothing", "E711", "#8E8E93" } };
+    static readonly string[] PinnedFirst = { "Timer", "Notes", "Screen recording", "Voice recording", "Calendar", "Translate", "Text Capture" };
+    Border QuickTile(string[] t, double d)
+    {
+        var sign = Tx(G(Convert.ToInt32(t[1], 16)), d * 0.5, "#FFFFFF"); sign.FontFamily = glyphFont; sign.HorizontalAlignment = HorizontalAlignment.Center; sign.VerticalAlignment = VerticalAlignment.Center;
+        return new Border { Width = d, Height = d, CornerRadius = new CornerRadius(d * 0.27), Background = Br(t[2]), Child = sign };
+    }
+    // a tile with its name below, as on a Home screen
+    Button QuickButton(string[] t, Action click)
+    {
+        var name = Tx(t[0], 10.5, "Label2"); name.HorizontalAlignment = HorizontalAlignment.Center; name.TextTrimming = TextTrimming.CharacterEllipsis; name.TextWrapping = TextWrapping.NoWrap; name.Margin = new Thickness(0, 6, 0, 0);
+        var box = new Border { CornerRadius = new CornerRadius(13), BorderThickness = new Thickness(2), BorderBrush = Brushes.Transparent, Padding = new Thickness(3), HorizontalAlignment = HorizontalAlignment.Center, Child = QuickTile(t, 36) };
+        var s = new StackPanel(); s.Children.Add(box); s.Children.Add(name);
+        var b = new Button { Style = (Style)Res("Line"), Content = s, Padding = new Thickness(0, 6, 0, 6), Tag = box }; b.Click += delegate { click(); }; AutomationProperties.SetName(b, Lang.T(t[0])); return b;
+    }
+    // ---- who answers ----
+    // name (the same as in brain.rs), sign, colour, what it needs, where a key is made, its usual model
+    static readonly string[][] Minds = {
+        new[] { "Claude", "E014", "#D97757", "Uses Claude Code on this PC, with your own account. No key", "", "" },
+        new[] { "Gemini", "E014", "#0A84FF", "A free key from Google. On the free plan Google may use your questions to improve its products", "https://aistudio.google.com/apikey", "gemini-3.5-flash-lite" },
+        new[] { "OpenRouter", "E774", "#5E5CE6", "Free models of many makers with one free key, about 50 questions a day", "https://openrouter.ai/settings/keys", "openrouter/free" },
+        new[] { "Ollama", "E7F8", "#34C759", "Runs on this PC, and nothing leaves it. Install Ollama and a model first", "", "llama3.2" },
+        new[] { "Other", "E713", "#8E8E93", "Any AI that has the same chat as OpenAI, for example Groq", "", "" },
+        new[] { "Off", "E711", "#8E8E93", "Weather, time, places and reminders still work", "", "" } };
+    void BuildAsk()
+    {
+        var page = Sub("a-ask", "acts", "Activities", "Ask AI", null); var c = Card(page, "Answers from"); var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, Margin = new Thickness(8, 8, 8, 0) }; c.Children.Add(grid);
+        var what = Tx("", 11.5, "Label2"); what.TextWrapping = TextWrapping.Wrap; what.Margin = new Thickness(14, 6, 14, 14); c.Children.Add(what); var tiles = new List<Button>(); if (Minds.All(m => m[0] != S("ai"))) style["ai"] = "Claude";
+        Func<string[]> now = () => Minds.First(m => m[0] == S("ai")); Func<string> file = () => Sys.P("ai-" + S("ai").ToLowerInvariant() + ".dat"); var body = new StackPanel(); page.Children.Add(body); Action show = null;
+        foreach (var m in Minds) { string n = m[0]; var b = QuickButton(m, () => { style["ai"] = n; Save(); show(); }); tiles.Add(b); grid.Children.Add(b); }
+        show = () =>
+        {
+            var m = now(); what.Text = Lang.T(m[3]); foreach (var b in tiles) ((Border)b.Tag).BorderBrush = AutomationProperties.GetName(b) == Lang.T(m[0]) ? Br("#0A84FF") : Brushes.Transparent; body.Children.Clear(); if (m[0] == "Off") return; var d = Card(body, null);
+            if (m[0] == "Other") { var url = new TextBox { Text = S("aiUrl"), Width = 230 }; AutomationProperties.SetName(url, "Address"); url.LostFocus += delegate { style["aiUrl"] = url.Text.Trim(); Save(); }; AddRow(d, "Address", "For example https://api.groq.com/openai/v1", url); }
+            if (m[0] != "Claude" && m[0] != "Ollama")
+            {
+                var key = new PasswordBox { Width = 150 }; AutomationProperties.SetName(key, "Key"); var row = HStack(); if (m[4] != "") { var get = Btn("Get a key", () => System.Diagnostics.Process.Start(m[4])); get.Margin = new Thickness(0, 0, 8, 0); row.Children.Add(get); } row.Children.Add(key);
+                var keep = Btn("Save", () =>
+                {
+                    string k = key.Password.Trim(); if (k == "") { if (System.IO.File.Exists(file())) { System.IO.File.Delete(file()); Say("The key is removed"); show(); } return; }
+                    // only this Windows user can read the file
+                    System.IO.File.WriteAllBytes(file(), System.Security.Cryptography.ProtectedData.Protect(System.Text.Encoding.UTF8.GetBytes(k), null, System.Security.Cryptography.DataProtectionScope.CurrentUser)); Say("The key is saved"); show();
+                }); keep.Margin = new Thickness(8, 0, 0, 0); row.Children.Add(keep);
+                AddBelow(d, "Key", System.IO.File.Exists(file()) ? "A key is saved, encrypted for your Windows user. Save an empty field to remove it" : "It is kept on this PC, encrypted for your Windows user, and goes only to the AI you chose", row);
+            }
+            if (m[0] != "Claude") { string k = "aiModel-" + m[0]; var model = new TextBox { Text = S(k) == "" ? m[5] : S(k), Width = 230 }; AutomationProperties.SetName(model, "Model"); model.LostFocus += delegate { string t = model.Text.Trim(); if (t == "" || t == m[5]) style.Remove(k); else style[k] = t; Save(); if (t == "") model.Text = m[5]; }; AddRow(d, "Model", null, model); }
+            AddRow(d, "Try it", "Asks one short question", Btn("Try", () =>
+            {
+                string exe = Sys.P("PlayIslandCore.exe"); if (!System.IO.File.Exists(exe)) { Say("Install PlayIsland first"); return; } Say("Asking...");
+                System.Threading.Tasks.Task.Run(() =>
+                {
+                    string a; try { using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, "--ask \"What is 2 plus 3? Say only the number.\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, StandardOutputEncoding = System.Text.Encoding.UTF8 })) { a = p.StandardOutput.ReadToEnd().Trim(); } } catch (Exception e) { a = "no " + e.Message; }
+                    win.Dispatcher.BeginInvoke(new Action(() => Say(a.StartsWith("ok") ? Lang.T("It works. The answer was: ") + a.Substring(2).Trim() : Lang.T(a.Length > 3 ? a.Substring(3) : "No answer"))));
+                });
+            }));
+        }; show();
+        c = Card(page, null); AddRow(c, "Report a bad answer", "An AI can be wrong. Weather, time and places come from open-meteo.com and openstreetmap.org", Btn("Report", () => System.Diagnostics.Process.Start("https://github.com/lamjs06/PlayIsland/issues/new")));
+    }
+    void BuildQuick()
+    {
+        var page = Sub("a-quick", "acts", "Activities", "Quick access", null); var c = Card(page, "Gestures"); var grids = new List<UIElement>();
+        foreach (var g in new[] { new[] { "quickPull", "Pull down", "Ask AI", "E74B" }, new[] { "quickRight", "Right click", "Timer", "E962" }, new[] { "quickHold", "Press and hold", "Pinned tools", "E7C9" } })
+        {
+            string key = g[0]; if (Quick.All(t => t[0] != S(key))) style[key] = g[2]; Sep(c);
+            // one line: the gesture, and the tool it opens. A click shows the tools
+            var row = new DockPanel(); var now = HStack(); DockPanel.SetDock(now, Dock.Right); row.Children.Add(now);
+            var sign = Tx(G(Convert.ToInt32(g[3], 16)), 14, "Label2"); sign.FontFamily = glyphFont; sign.VerticalAlignment = VerticalAlignment.Center; sign.Width = 24; row.Children.Add(sign); var title = Tx(g[1], 13); title.VerticalAlignment = VerticalAlignment.Center; row.Children.Add(title);
+            var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 4, Margin = new Thickness(8, 0, 8, 8), Visibility = Visibility.Collapsed }; grids.Add(grid); var tiles = new List<Button>();
+            Action show = () =>
+            {
+                var t = Quick.First(x => x[0] == S(key)); now.Children.Clear(); var tile = QuickTile(t, 24); tile.VerticalAlignment = VerticalAlignment.Center; now.Children.Add(tile); var n = Tx(t[0], 13, "Label2"); n.Margin = new Thickness(9, 0, 10, 0); n.VerticalAlignment = VerticalAlignment.Center; now.Children.Add(n);
+                var go = Tx(G(0xE70D), 10, "Label2"); go.FontFamily = glyphFont; go.VerticalAlignment = VerticalAlignment.Center; now.Children.Add(go);
+                foreach (var b in tiles) ((Border)b.Tag).BorderBrush = AutomationProperties.GetName(b) == Lang.T(S(key)) ? Br("#0A84FF") : Brushes.Transparent;
+            };
+            foreach (var t in Quick) { string n = t[0]; var b = QuickButton(t, () => { style[key] = n; Save(); show(); grid.Visibility = Visibility.Collapsed; Say(Lang.T(g[1]) + ": " + Lang.T(n)); }); tiles.Add(b); grid.Children.Add(b); }
+            var line = new Button { Style = (Style)Res("Line"), Content = row }; AutomationProperties.SetName(line, Lang.T(g[1])); line.Click += delegate { bool open = grid.Visibility != Visibility.Visible; foreach (var x in grids) x.Visibility = Visibility.Collapsed; if (open) grid.Visibility = Visibility.Visible; }; c.Children.Add(line); c.Children.Add(grid); show();
+        }
+        c = Card(page, "Pinned tools"); var all = new System.Windows.Controls.Primitives.UniformGrid { Columns = 4, Margin = new Thickness(8, 8, 8, 8) }; c.Children.Add(all); var count = Tx("", 11.5, "Label2"); count.Margin = new Thickness(14, 0, 14, 12); c.Children.Add(count); var on = new HashSet<string>(); Action draw = null;
+        foreach (var t in Quick.Where(x => x[0] != "Pinned tools" && x[0] != "Nothing"))
+        {
+            string n = t[0], key = "pin-" + n; if ((style.ContainsKey(key) ? S(key) == "True" : PinnedFirst.Contains(n)) && on.Count < 7) on.Add(n); Button b = null;
+            Action look = () => { bool here = on.Contains(n); b.Opacity = here ? 1 : 0.38; ((Border)b.Tag).BorderBrush = here ? Br("#0A84FF") : Brushes.Transparent; AutomationProperties.SetItemStatus(b, Lang.T(here ? "On" : "Off")); }; draw += look;
+            b = QuickButton(t, () => { if (on.Contains(n)) on.Remove(n); else if (on.Count >= 7) { Say("Seven fit in the row. Turn another one off first"); return; } else on.Add(n); style[key] = on.Contains(n); Save(); draw(); }); all.Children.Add(b);
+        }
+        draw += () => { count.Text = on.Count + " / 7"; }; draw();
     }
     StackPanel factsPage; string into; readonly Dictionary<string, List<CheckBox>> groups = new Dictionary<string, List<CheckBox>>();
     // the keys of a shortcut, as small key caps

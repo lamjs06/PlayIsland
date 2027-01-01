@@ -27,7 +27,9 @@ impl Ui<'_, '_> {
     }
     pub(crate) fn agent_done(&self, q: R, id: &str) { logo(self.p, id, self.lead_x(q), q.cy(), 0.56 * self.u, 1.0, 0.0); self.label(tr("Done"), q.x + q.w - self.end(q), q.cy(), 0.42, WHITE); }
     pub(crate) fn rec(&self, q: R) {
-        let (u, m) = (self.u, self.m); let a = atf(self.age, &[(150.0, 0.0, Lin), (350.0, 1.0, Out)]); self.p.dot(q.x + q.h / 2.0, q.cy(), 0.15 * u, RED.a(a * pulse(m.now))); self.label(&mmss(m.now - m.rec.unwrap_or(m.now)), q.x + q.w - self.end(q), q.cy(), 0.4, WHITE.a(a));
+        let (u, m) = (self.u, self.m); let a = atf(self.age, &[(150.0, 0.0, Lin), (350.0, 1.0, Out)]); let c = RED.a(a * pulse(m.now));
+        // as on the Mac: the sound on the left, the microphone on the right
+        if m.voice { let (l, _) = crate::sound::levels(); for i in 0..6 { let v = l.len().checked_sub(6 - i).map_or(0.0, |k| l[k]); let h = (0.07 + 0.4 * v) * u; self.p.rr(r(q.x + 0.42 * u + i as f32 * 0.13 * u, q.cy() - h / 2.0, 0.065 * u, h), 0.032 * u, RED.a(a)); } return self.p.icon(0xE720, q.x + q.w - q.h / 2.0, q.cy(), 0.46 * u, c); } else { self.p.dot(q.x + q.h / 2.0, q.cy(), 0.15 * u, c) } self.label(&mmss(m.now - m.rec.unwrap_or(m.now)), q.x + q.w - self.end(q), q.cy(), 0.4, WHITE.a(a));
     }
     pub(crate) fn prog(&self, q: R) {
         let (u, m) = (self.u, self.m); let Some(g) = m.prog() else { return }; self.p.icon(prog_icon(g), q.x + q.h / 2.0, q.cy(), 0.44 * u * Self::pop(self.age), WHITE); ring(self.p, q.x + q.w - q.h / 2.0, q.cy(), 0.56 * u, g.shown(m.now), FILL, m.now);
