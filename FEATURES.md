@@ -47,6 +47,7 @@ Done = in the Rust app. See `DECISIONS.md` for what is not tested. Limited = Win
 | Incoming, active with timer, ended | Built, needs test calls |
 | Discord mute and leave | Built, needs your own Discord app in `discord.json` |
 | Discord answer, decline | Limited. Not in Discord RPC. Only by pressing the button in the Discord window |
+| Google Meet: time, microphone, camera, end, open | Done for Chrome and Edge, tried on a page with the same buttons. With another tab in front only "open" |
 | WhatsApp answer, decline, mute, hang up | Limited. No public API. Only by pressing the button in the WhatsApp window |
 
 ## Lock screen
@@ -68,3 +69,5 @@ Done = in the Rust app. See `DECISIONS.md` for what is not tested. Limited = Win
 | Song menu: open the music app, choose the speaker | V3 | Done. No favourite star: Windows media controls do not have it |
 | Stay on the lock after Face ID until a key or click, clock colours, password box styles | Old app | Done |
 | Video wallpaper | Old app | Done. The glass clock and password box use its first frame |
+| Padlock in a ball beside the pill, which shows what runs | Mac video, 1 January 2027 | Done |
+| Recording sign, input language, battery and Wi-Fi at the top right | Mac video, 1 January 2027 | Done |

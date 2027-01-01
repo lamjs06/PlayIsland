@@ -21,7 +21,7 @@ Not released yet. The island and the lock screen follow the real Mac more closel
 - Better: the answer card shrinks back into the pill, all the way to its size.
 - **Ask Claude with a key.** Ctrl + Alt + J opens the same field. It uses the Claude Code on your PC and your own account. PlayIsland keeps no key.
 - **Quick Share asks in the island.** You see the phone and its PIN, and can accept or decline there. If the button cannot be pressed, Quick Share opens.
-- **Google Meet** shows as a call, with its time. A click brings the meeting to the front.
+- **Google Meet in the island.** In Chrome and Edge the island shows how long your call runs. Click it to turn the microphone and the camera on or off, to end the call, or to bring Meet to the front. The buttons show what is really on, also when you change it in Meet. While another tab is in front, only "open" is there.
 - **Do Not Disturb.** While Windows is silent, messages do not open. Calls, timers and a low battery still show. You can turn this off.
 - **Six colours for the keyboard light** (Lenovo Legion): click one on the keyboard page.
 - The line that is sung now stands on the music card of the lock screen.
@@ -31,12 +31,46 @@ Not released yet. The island and the lock screen follow the real Mac more closel
 - **The camera and microphone dot stays in one place** right of the camera, whatever the island does.
 - Point at the island and it leans toward the pointer and takes it in. It comes out again when you leave.
 - One thing makes room for the next through the small island, and faster.
-- **Lock screen:** what the island showed is gone at once when you lock. The island is small and empty and shows no messages there; what runs stands on the cards. A ringing call is not shown there either. The input language and battery stand at the top right. After your password the lock fades in 0.2 seconds.
+- **Lock screen:** the padlock stands in a small ball beside the island, as the song does on the Mac. The pill shows what runs: a recording, a timer, music or a download, never a name, a title or a message. When Face ID looks for you, the ball flows into the pill. A ringing call shows there as "Incoming call", without the name. After your password the lock fades in 0.2 seconds.
+- **Larger signs at the top right of the lock screen:** a recording of the screen, the input language, the battery and the Wi-Fi. Each one shows only while it is true.
 - The small facts at rest (date, weather) are off until you turn them on in Settings, Activities, Music and messages.
 
 ## Fixed
 - The keyboard light page could only show one profile.
 - Messages with a line break in their title were cut off at the top.
+- The notch ends at the same height as the floating pill, and a new shape counts at once.
+- Calls in WhatsApp were only recognised in English. Now Chinese and Malay work too, and other languages by the shape of the call window.
+- A PC without a battery could show a full battery.
+
+# 下一个大版本
+
+尚未发布。灵动岛和锁屏现在更接近真实的 Mac，尺寸和动画都从录像中测量。
+
+## 新功能
+- **下拉、右键、长按。** 你可以选择每个手势打开什么，例如备忘录、计时器、录屏或录音。设置 → 活动 → 快捷操作。
+- **固定的工具。** 长按灵动岛，会出现一排你选的工具，最多七个。
+- **录音。** 卡片上有声音、时间和停止按钮。保存在“音乐”里的 Voice Recordings。
+- **下拉提问。** 可以打字，也可以按麦克风说话。天气、地点、时间和提醒不需要 AI。
+- **选择由谁回答。** Claude Code、Gemini、OpenRouter、自己电脑上的 Ollama，或任何兼容 OpenAI 的服务。密钥加密保存在你的电脑上。
+- **Google Meet。** 在 Chrome 和 Edge 里，灵动岛显示通话时间。点开后可以开关麦克风和摄像头、结束通话或打开 Meet。按钮显示真实状态。如果前面是另一个标签页，就只有“打开”。
+- **快速分享在灵动岛里询问。** 你会看到手机名称和 PIN，可以直接接受或拒绝。
+- **勿扰模式。** Windows 静音时，消息不会弹出。通话、计时器和低电量仍会显示。可以关闭。
+- **联想 Legion 的键盘灯**可以选六种颜色。
+- 锁屏的音乐卡片显示正在唱的歌词。
+
+## 变化
+- **锁屏：** 小锁现在在灵动岛旁边的小球里。灵动岛显示正在进行的事：录屏、计时器、音乐或下载，不显示姓名、标题或消息。面容 ID 找你时，小球流入灵动岛。来电只显示“来电”，没有姓名。
+- **锁屏右上角的图标更大：** 正在录屏、输入法、电池和 Wi-Fi，只显示真实状态。
+- 短消息更短，只有一个图标和一个词。
+- 摄像头和麦克风的圆点固定在同一个位置。
+- 休息时的小信息（日期、天气）默认关闭，可以在设置里打开。
+
+## 修复
+- 设置里的“刘海”形状以前没有作用（issue 10）。现在它贴住顶部边缘，底部和悬浮胶囊一样高，并且立即生效。
+- WhatsApp 来电以前只认识英文。现在也支持中文和马来文，其他语言按窗口的形状识别。
+- 没有电池的电脑可能会显示满电。
+- 键盘灯页面以前只能显示一个配置。
+- PlayIsland 在没有媒体组件的 Windows N 上可以启动了。
 
 # What is new in PlayIsland 2.1.1
 
