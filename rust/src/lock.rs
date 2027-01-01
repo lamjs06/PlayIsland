@@ -209,12 +209,12 @@ impl Lock {
         if !fits { let b = r(q.x + e, y, bw, bh); btn(b, tr("Deny"), C::rgb(0x3A3A3C)); hits.push((b, LAct::Answer(a.id, false))); return; }
         let half = (bw - e) / 2.0; for (i, (s, bg, ok)) in [(tr("Deny"), C::rgb(0x3A3A3C), false), (tr("Allow"), C::rgb(0x0A84FF), true)].into_iter().enumerate() { let b = r(q.x + e + (half + e) * i as f32, y, half, bh); btn(b, s, bg); hits.push((b, LAct::Answer(a.id, ok))); }
     }
-    /// top right, as on the Mac but easier to read: the screen is recorded, what the keyboard types, the battery, the Wi-Fi. Only what is true now.
+    /// top right, as large as the menu bar of the desktop: the screen is recorded, what the keyboard types, the battery, the Wi-Fi. Only what is true now.
     /// Its middle is the middle of the island, and it is as far from the right edge as from the top. Without room beside the island the words about the recording go and their sign stays
     fn corner(&self, p: &Pen, m: &Model, w: f32, h: f32) {
-        let px = (0.020 * w.min(h)).round(); let (y, end) = if self.pill.0 > 0.0 { self.pill } else { (0.0165 * h, w / 2.0) }; let y = y.max(0.7 * px); let gap = 0.8 * px; let code = match crate::sys::typing() { s if s == "EN" || s == "英" => "ABC".to_string(), s => s };
+        let px = (0.015 * w.min(h)).round(); let (y, end) = if self.pill.0 > 0.0 { self.pill } else { (0.0165 * h, w / 2.0) }; let y = y.max(0.7 * px); let gap = 0.8 * px; let code = match crate::sys::typing() { s if s == "EN" || s == "英" => "ABC".to_string(), s => s };
         let words = tr("Screen is being recorded"); let wide = |s: &str| p.g.text_w(s, Fam::Text, px, 600).ceil() + 1.0; let (tc, tw) = (wide(&code), wide(words)); let film = m.filmed || m.rec.is_some() && !m.voice;
-        let (sign, bw, bh) = (1.15 * px, 1.75 * px, 0.86 * px); let edge = w - (y - 0.5 * px); let fixed = |f: bool| edge - if m.wifi { sign + gap } else { 0.0 } - m.battery.map_or(0.0, |_| bw + 0.16 * px + gap) - tc - 0.3 * px - sign - if f { gap + sign } else { 0.0 }; let said = film && fixed(true) - 0.3 * px - tw > end + 2.0 * px;
+        let (sign, bw, bh) = (1.35 * px, 1.95 * px, 0.98 * px); let edge = w - (y - 0.5 * px); let fixed = |f: bool| edge - if m.wifi { sign + gap } else { 0.0 } - m.battery.map_or(0.0, |_| bw + 0.16 * px + gap) - tc - 0.3 * px - sign - if f { gap + sign } else { 0.0 }; let said = film && fixed(true) - 0.3 * px - tw > end + 2.0 * px;
         let row = |p: &Pen, black: bool| {
             let c = |c: C, a: f32| if black { BLACK.a(0.6) } else { c.a(a) }; let text = |s: &str, x: f32, ww: f32| p.text(s, r(x, y - px, ww + 4.0, 2.0 * px), Fam::Text, px, 600, Al::L, c(WHITE, 1.0)); let mut x = edge;
             if m.wifi { p.icon(0xE701, x - sign / 2.0, y, sign, c(WHITE, 1.0)); x -= sign + gap; }

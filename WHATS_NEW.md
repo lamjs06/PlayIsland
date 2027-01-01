@@ -32,7 +32,7 @@ Not released yet. The island and the lock screen follow the real Mac more closel
 - Point at the island and it leans toward the pointer and takes it in. It comes out again when you leave.
 - One thing makes room for the next through the small island, and faster.
 - **Lock screen:** the padlock stands in a small ball beside the island, as the song does on the Mac. The pill shows what runs: a recording, a timer, music or a download, never a name, a title or a message. When Face ID looks for you, the ball flows into the pill. A ringing call shows there as "Incoming call", without the name. After your password the lock fades in 0.2 seconds.
-- **Larger signs at the top right of the lock screen:** a recording of the screen, the input language, the battery and the Wi-Fi. Each one shows only while it is true.
+- **Signs at the top right of the lock screen,** as large as in the menu bar: a recording of the screen, the input language, the battery and the Wi-Fi. Each one shows only while it is true.
 - The small facts at rest (date, weather) are off until you turn them on in Settings, Activities, Music and messages.
 
 ## Fixed
@@ -60,7 +60,7 @@ Not released yet. The island and the lock screen follow the real Mac more closel
 
 ## 变化
 - **锁屏：** 小锁现在在灵动岛旁边的小球里。灵动岛显示正在进行的事：录屏、计时器、音乐或下载，不显示姓名、标题或消息。面容 ID 找你时，小球流入灵动岛。来电只显示“来电”，没有姓名。
-- **锁屏右上角的图标更大：** 正在录屏、输入法、电池和 Wi-Fi，只显示真实状态。
+- **锁屏右上角的图标**和菜单栏一样大： 正在录屏、输入法、电池和 Wi-Fi，只显示真实状态。
 - 短消息更短，只有一个图标和一个词。
 - 摄像头和麦克风的圆点固定在同一个位置。
 - 休息时的小信息（日期、天气）默认关闭，可以在设置里打开。

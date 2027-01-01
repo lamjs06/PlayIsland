@@ -32,6 +32,8 @@ Chrome 159 in English and Edge 159 in Chinese. 10 presses of each button.
 | Behind another window | 20 of 20, 0.13 to 0.16 s, end works | 20 of 20, 0.13 to 0.20 s, end works |
 | Another tab in front | Buttons go away, "open" brings the tab back in 0.5 s, end works | The same, 0.6 s |
 
+**Real call, 1 January 2027, 17:47:** tried by the owner, who says all good. The log shows one call, begun and ended once.
+
 Also passed in Chrome, with the microphone counted as in use: the page before you join is no call, and a closed Meet page ends the call although the microphone is still in use.
 
 Found and fixed: in Edge the favourites button also has Ctrl + D and was taken for the microphone. Now only buttons inside the page count.
@@ -61,6 +63,6 @@ CPU is a share of one core, release build, 60 s each. Idle, music and Meet were 
 
 ## Not tested
 
-- **Waits for the owner:** a real Meet call, a real WhatsApp call, and the real lock: Win + L 20 times, sleep, restart, 5 wrong passwords, covered camera, crash and hang, Explorer, Wi-Fi and Bluetooth off and on, changes of scale, resolution and wallpaper while it runs, a start without internet.
+- **Waits for the owner:** a real WhatsApp call, and the real lock: Win + L 20 times, sleep, restart, 5 wrong passwords, covered camera, crash and hang, Explorer, Wi-Fi and Bluetooth off and on, changes of scale, resolution and wallpaper while it runs, a start without internet.
 - **Needs a real PC:** Intel and AMD graphics and switching between two cards, two screens, 60 Hz, no camera, no Bluetooth, no battery, Windows in Chinese, a standard user, a Windows user name in Chinese letters, a PC without ffmpeg, WacOS or Lenovo tools.
 - **Windows 10:** not tested. The README says so.
