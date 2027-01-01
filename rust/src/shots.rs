@@ -300,6 +300,13 @@ pub fn run(g: &Gfx, dir: &std::path::Path, art: Option<&std::path::Path>) {
             i.draw(p, &m, 185.0 + 371.0 * (n % 7) as f32, 10.0 + 266.0 * row as f32 + 133.0 * (n / 7) as f32, 34.0); for _ in 0..7 { i.step(1.0 / 210.0, &m); m.now += 1.0 / 210.0; }
         }
     });
+    // the lock screen: each row starts from rest, and what happens begins at the second picture. A picture every 70 ms
+    canvas(g, 2600, 1040, &dir.join("padlock.png"), (0.55, 0.52, 0.72), |p| for row in 0..8 {
+        let mut m = demo(g, art); m.now = 100.0; m.call = None; m.agents.clear(); m.media = None; m.live.clear(); let mut i = Island::new(); match row { 1 | 3 => { m.rec = Some(50.0); m.track(&[Live::Rec]); } 2 | 4 | 6 => { m.media = Some(Media { playing: true, ..Default::default() }); m.track(&[Live::Media]); } 5 | 7 => { m.timer = Some((m.now + 754.0, 900.0)); m.timer_total = 900.0; m.track(&[Live::Timer]); } _ => {} }
+        let mut run = |i: &mut Island, m: &mut Model, s: f64| for _ in 0..(s * 200.0).round() as i32 { i.go(View::Lock, m); i.step(0.005, m); m.now += 0.005; }; run(&mut i, &mut m, 2.0); if matches!(row, 2 | 3 | 4) { m.scan(Scan::Wait); run(&mut i, &mut m, 1.5); }
+        for n in 0..14 { if n == 1 { match row { 0 | 1 => m.scan(Scan::Wait), 2 => m.scan(Scan::Rest), 3 => { m.scan(Scan::No); run(&mut i, &mut m, 0.9); } 4 => { m.scan(Scan::Yes); run(&mut i, &mut m, 0.5); m.scan(Scan::Open); } 5 => m.call = Some(Call { app: "WhatsApp".into(), who: "Ana".into(), phase: Phase::Ringing, since: m.now, muted: false, can_mute: false, can_end: false, can_answer: false, quiet: false }), 6 => { m.media = None; m.track(&[]); } _ => m.scan(Scan::Wait) } } if row == 7 && n == 3 { m.scan(Scan::Rest); } if row == 7 && n == 5 { m.scan(Scan::Wait); } if row == 7 && n == 7 { m.scan(Scan::Rest); }
+            i.draw(p, &m, 93.0 + 185.0 * n as f32, 30.0 + 125.0 * row as f32, 28.0); run(&mut i, &mut m, 0.07); }
+    });
     // the ball and the steps of a question over a desktop with words, so you see how the glass bends them
     orbs(g, dir, art);
     for (name, w) in [("siri", 0), ("siri-white", 1)] { let (cw, ch) = (430.0, 470.0); let (ww, hh) = ((cw * 6.0) as u32, (ch * 4.0) as u32); let b = if w == 0 { desk(g, ww, hh) } else { paper(g, ww, hh) }; canvas(g, ww, hh, &dir.join(format!("{name}.png")), (0.0, 0.0, 0.0), |p| { p.image(&b, r(0.0, 0.0, ww as f32, hh as f32), 0.0, 1.0);

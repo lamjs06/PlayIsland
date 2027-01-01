@@ -90,6 +90,8 @@ pub fn neat(s: &str) -> &str { let mut s = s; while let Some(i) = s.rfind(['(', 
 #[test] fn titles() { assert_eq!(neat("Say Something (Official Video)"), "Say Something"); assert_eq!(neat("Halo (Live) [Lyrics]"), "Halo (Live)"); assert_eq!(neat("(Official Video)"), "(Official Video)"); }
 #[derive(Clone)]
 pub struct Hit { pub q: R, pub act: Act }
+/// the width of a pill that has a ball beside it, as on the Mac
+const PAIR: f32 = 2.85;
 impl View {
     pub const ALL: &'static [View] = &[View::Idle, View::Glance, View::Music, View::Agent, View::Timer, View::Prog, View::Rec, View::Call, View::Note, View::Home, View::Player, View::Lyrics, View::Agents, View::Calendar, View::Tray, View::Grid, View::CallCard, View::Clips, View::Lock, View::Keys, View::Buds, View::Power, View::ProgX, View::ProgDone, View::ProgDoneX, View::TimerX, View::TimerSet, View::Enroll,
         View::Duo, View::DuoX, View::Need, View::Due, View::Offer, View::Row, View::Quick, View::Orb, View::Memo, View::Ask, View::Think, View::Answer, View::Hung, View::Remind, View::Qr, View::Msg, View::Drop, View::Prompt, View::Wipe, View::Trans, View::Notes, View::Breathe, View::Ocr, View::Stats, View::Remove, View::Pause];
@@ -119,7 +121,7 @@ impl View {
     fn paired(self, m: &Model) -> bool { m.fold.is_none() && self.live().map_or(false, |k| m.order().iter().any(|o| *o != k)) }
     /// without the zoom, for what is laid out inside
     pub fn base(self, m: &Model) -> (f32, f32, f32) { if let Some(z) = crate::tools::size(self, m) { return z; }
-        let dot = m.private.is_some(); let least = if self.paired(m) && !dot { 2.85 } else { 4.4 }; let from = if dot { PAST } else { CAM };
+        let dot = m.private.is_some(); let least = if self.paired(m) && !dot { PAIR } else { 4.4 }; let from = if dot { PAST } else { CAM };
         // a sign and a time
         let time = |s: &str| { let w = trail(s, 0.42, 1.0, from).max(least); (if dot { w } else { w.min(PILL) }, 1.0, 0.5) };
         match self {
@@ -135,7 +137,7 @@ impl View {
             View::Tray => (if m.tray.is_empty() || m.drag { 9.4 } else { 16.4 }, if m.tray.is_empty() || m.drag { 4.4 } else { 5.7 }, 1.2),
             View::Buds | View::Power => (crate::tools::home_size(&m.x.home).0.clamp(9.4, 16.2), 4.95, 1.2),
             View::Lyrics => (9.4, 5.0, 1.2), View::Agents => (11.4, 5.2, 1.25), View::Calendar => (14.5, 8.1, 1.4),
-            View::CallCard => (7.85 + 1.65 * m.the_call().map_or(1, |c| call_buttons(c).len()) as f32, 2.4, 1.2), View::Lock => (1.95, 1.0, 0.5), View::Enroll => (11.85, 14.2, 1.55), View::Keys => (9.45, 2.4, 1.05),
+            View::CallCard => (7.85 + 1.65 * m.the_call().map_or(1, |c| call_buttons(c).len()) as f32, 2.4, 1.2), View::Lock => (match m.on_lock() { None => 1.95, Some(View::Call) => 1.5 + em(tr("Incoming call"), 0.42), Some(View::Timer) => (1.5 + em(&if m.timer_done.is_some() { tr("Done").to_string() } else { mmss(m.timer_left().unwrap_or(0.0).ceil()) }, 0.42)).max(PAIR), _ => PAIR }, 1.0, 0.5), View::Enroll => (11.85, 14.2, 1.55), View::Keys => (9.45, 2.4, 1.05),
             View::Quick => crate::quick::note_size(m, &m.x.quick.s), View::Ask => crate::quick::note_size(m, &m.x.ask.q.s), View::Think => crate::ask::THINK, View::Answer => (if m.notch { crate::island::NOTCH } else if dot { 3.05 } else { 1.95 }, 1.0, 0.5), View::Orb => crate::orb::SIZE, View::Memo => (8.1, 2.36, 1.18), View::Row => crate::quick::size(m), View::Need => m.need_size(), View::Due => m.due_size(), View::Hung | View::Pause | View::Offer => (9.45, 3.4, 1.05), View::Remind => m.remind_size(), View::Qr => (6.2, 6.2, 1.2), _ => (9.4, 4.95, 1.2), // the tools have their own sizes
         }
     }
@@ -285,7 +287,7 @@ impl Ui<'_, '_> {
                 if m.vpn { p.icon(0xEA18, q.x + q.h / 2.0, cy, 0.3 * u, GREEN); }
             }
             View::Glance => self.glance(q),
-            View::Music => { let k = Self::pop(self.age); let z = 0.62 * u; let (x, w) = (q.x + q.h / 2.0, q.x + q.w - self.end(q) - 0.575 * u); p.scaled(k, x, cy, || self.cover(r(x - z / 2.0, cy - z / 2.0, z, z), 0.17)); if m.sings() { self.sung(q); } wave(p, w, cy, u, 5, m, false); }
+            View::Music => { self.song(q); if m.sings() { self.sung(q); } }
             View::Agent => self.agent(q), View::Timer => self.timer(q), View::Prog => self.prog(q), View::Rec => self.rec(q),
             View::ProgX => self.prog_x(q), View::ProgDone => self.prog_done(q), View::ProgDoneX => self.prog_done_x(q), View::TimerX => self.timer_x(q), View::TimerSet => self.timer_set(q),
             View::Call => if let Some(c) = m.the_call() {
@@ -301,6 +303,15 @@ impl Ui<'_, '_> {
             View::Lock => self.scan(q), View::Enroll => self.enroll(q), View::Keys => self.keys(q),
             View::Duo => self.duo(q), View::DuoX => self.duo_page(q), View::Need => self.need(q), View::Due => self.due_page(q), View::Offer => self.offer_page(q), View::Row => self.row_page(q), View::Quick => self.pull_page(q, true), View::Ask => self.pull_page(q, false), View::Think => self.think_page(q), View::Answer => {} View::Orb => self.hit(q, Act::Orb), View::Memo => self.memo_page(q), View::Hung => self.hung_page(q), View::Remind => self.remind_page(q), View::Qr => self.qr_page(q), View::Pause => self.pause_page(q), v => self.tool(v, q),
         }
+    }
+    /// the cover and the waveform
+    fn song(&self, q: R) { let (u, p, cy) = (self.u, self.p, q.cy()); let k = Self::pop(self.age); let z = 0.62 * u; let (x, w) = (q.x + q.h / 2.0, q.x + q.w - self.end(q) - 0.575 * u); p.scaled(k, x, cy, || self.cover(r(x - z / 2.0, cy - z / 2.0, z, z), 0.17)); wave(p, w, cy, u, 5, self.m, false); }
+    /// the pill of the lock screen while it waits. Everybody can see it, so it has no name, title or words of a song. The red dot was measured on the Mac
+    pub(crate) fn on_lock(&mut self, v: View, q: R) {
+        let (u, m, p) = (self.u, self.m, self.p); match v {
+            View::Call => { p.icon(0xE717, q.x + q.h / 2.0, q.cy(), u * 0.5, GREEN); self.label(tr("Incoming call"), q.x + q.w - self.end(q), q.cy(), 0.42, GREEN); }
+            View::Rec => { let c = RED.a(crate::anim::swing(m.now * 1000.0, 1.0, 0.75, 765.0) as f32); if m.voice { p.icon(0xE720, q.x + 0.57 * u, q.cy(), 0.46 * u, c) } else { p.dot(q.x + 0.57 * u, q.cy(), 0.165 * u, c) } }
+            View::Music => self.song(q), v => self.draw(v, q) }
     }
     /// cover with the flip of a song change: squeeze away, open blurred, sharpen
     /// The line that is sung now, between the cover and the waveform. The next one rises into its place within a third of a second. A line that does not fit rolls along with the singer

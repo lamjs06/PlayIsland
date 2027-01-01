@@ -218,6 +218,8 @@ impl Model {
         let mut v: Vec<Live> = self.live.iter().filter(|l| l.1.is_none()).map(|l| l.0).collect(); let to = |v: &mut Vec<Live>, k: Live, end: bool| if let Some(i) = v.iter().position(|x| *x == k) { let k = v.remove(i); v.insert(if end { v.len() } else { 0 }, k); };
         to(&mut v, Live::Duo, true); if self.singing() && self.timer_done.is_none() { to(&mut v, Live::Media, false); } if let Some(p) = self.pinned { to(&mut v, p, false); } if self.sharing().is_some() { to(&mut v, Live::Prog, false); } v
     }
+    /// the pill of the lock screen while it waits: a ringing call, or what runs. Never an agent, a name or a title
+    pub fn on_lock(&self) -> Option<crate::views::View> { use crate::views::View; if self.call.as_ref().is_some_and(|c| c.phase == Phase::Ringing) { return Some(View::Call); } self.order().into_iter().find_map(|k| match k { Live::Rec => Some(View::Rec), Live::Timer => Some(View::Timer), Live::Media => Some(View::Music), Live::Prog => Some(View::Prog), Live::Ai | Live::Duo => None }) }
     pub fn sharing(&self) -> Option<&Prog> { self.progs.iter().find(|p| p.id == "qs") }
     /// seconds left today for the lesson of Duolingo, from the time you set until you say it is done
     pub fn duo(&self) -> Option<i64> { let c = self.clock; let s = (c.h * 3600 + c.mi * 60 + c.s) as i64; (self.duo_try.is_some() || self.duo_at.map_or(false, |at| s >= at) && self.x.duo_done != self.today()).then_some(86400 - s) }

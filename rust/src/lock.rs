@@ -168,7 +168,8 @@ impl Lock {
         self.first = false; on
     }
     /// how often it must redraw when nothing moves, in seconds
-    pub fn tick(&self, m: &Model) -> f64 {
+    pub fn tick(&self, m: &Model) -> f64 { let t = self.changes(m); if m.on_lock() == Some(View::Rec) { t.min(0.1) } else { t } } // the red dot gets slowly darker and brighter
+    fn changes(&self, m: &Model) -> f64 {
         let play = m.media.as_ref().map_or(false, |k| k.playing); let art = self.full.to > 0.5; if self.say == Say::Open || (m.prog_moves() && !art) { return 1.0 / 30.0; } if self.shown == 1 && self.split.to > 0.5 && play && !m.lines.is_empty() { return 1.0 / 60.0; }
         // the caret comes and goes twice in about a second
         let blink = if matches!(self.say, Say::Entry | Say::Wrong) && !art { 0.532 - (m.now - self.typed).rem_euclid(0.53) } else { f64::MAX };

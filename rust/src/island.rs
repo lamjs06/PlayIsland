@@ -24,7 +24,10 @@ pub struct Island { /// where the glass lies behind the open page and its tab ba
     card: Spring, pub hung: R, then: Option<View>, flow: Option<Flow>, note: Option<Shown>, gone: Option<Shown>, scan: Scan, balls: Balls, /// when this view and the one before it came
     came: f64, went: f64, /// a swipe: the content slides this way
     pub slide: f32, /// the earbuds and the batteries have a tab, and how far the sign of the earbuds is out
-    buds: bool, power: bool, pair: Spring, pub hits: Vec<Hit>, pub hover: Option<Act>, pub over: bool, pub shown: Fade }
+    buds: bool, power: bool, pair: Spring, pub hits: Vec<Hit>, pub hover: Option<Act>, pub over: bool, pub shown: Fade, /// the lock screen while it waits: how far the pill stands beside the middle, as on the Mac, what runs, and how much of it shows
+    shift: Spring, runs: Option<View>, idle: Fade }
+/// what Face ID does, as the island shows it: a ringing call takes the place of the search for a face, and only the result comes before it
+fn looks(m: &Model) -> Scan { match m.scan.0 { Scan::Wait | Scan::Seen if m.on_lock() == Some(View::Call) => Scan::Rest, s => s } }
 fn round(h: f64) -> f64 { (h / 2.0).min(1.05) }
 /// the window the island needs, in P: the largest page or pill, the swing of its springs, what grows under the mouse, the balls beside it and the tab bar below
 pub fn room(m: &Model) -> (f32, f32) {
@@ -39,7 +42,7 @@ pub fn room(m: &Model) -> (f32, f32) {
 const SWING: f32 = 1.17;
 pub fn bar_zoom(m: &Model) -> f32 { 1.0 + 0.7 * (m.x.zoom - 1.0) }
 impl Island {
-    pub fn new() -> Self { Island { glass: Default::default(), cur: View::Idle, prev: None, w: Spring::at(BLOB as f64), h: Spring::at(1.0), rad: Spring::at(0.5), fin: Fade::at(1.0), fout: Fade::at(0.0), tabs: Fade::at(0.0), drip: Spring::at(0.0), tab: Knob::at(0.0), bar: r(0.0, 0.0, 0.0, 0.0), held: false, film: false, lift: Spring::at(0.0), sip: Fade::at(0.0), dot: Fade::at(0.0), dot_c: GREEN, mouse: (0.0, 0.0), lean: (Spring::at(0.0), Spring::at(0.0)), ball: Fade::at(0.0), loud: Spring::at(0.0), card: Spring::at(0.0), hung: r(0.0, 0.0, 0.0, 0.0), then: None, flow: None, note: None, gone: None, scan: Scan::Rest, balls: Balls::default(), came: -9.0, went: -9.0, slide: 0.0, buds: false, power: false, pair: Spring::at(0.0), hits: vec![], hover: None, over: false, shown: Fade::at(1.0) } }
+    pub fn new() -> Self { Island { glass: Default::default(), cur: View::Idle, prev: None, w: Spring::at(BLOB as f64), h: Spring::at(1.0), rad: Spring::at(0.5), fin: Fade::at(1.0), fout: Fade::at(0.0), tabs: Fade::at(0.0), drip: Spring::at(0.0), tab: Knob::at(0.0), bar: r(0.0, 0.0, 0.0, 0.0), held: false, film: false, lift: Spring::at(0.0), sip: Fade::at(0.0), dot: Fade::at(0.0), dot_c: GREEN, mouse: (0.0, 0.0), lean: (Spring::at(0.0), Spring::at(0.0)), ball: Fade::at(0.0), loud: Spring::at(0.0), card: Spring::at(0.0), hung: r(0.0, 0.0, 0.0, 0.0), then: None, flow: None, note: None, gone: None, scan: Scan::Rest, balls: Balls::default(), came: -9.0, went: -9.0, slide: 0.0, buds: false, power: false, pair: Spring::at(0.0), hits: vec![], hover: None, over: false, shown: Fade::at(1.0), shift: Spring::at(0.0), runs: None, idle: Fade::at(0.0) } }
     pub fn busy_view(&self) -> View { self.then.unwrap_or(self.cur) }
     /// true when it starts to move
     pub fn go(&mut self, v: View, m: &Model) -> bool {
@@ -94,7 +97,9 @@ impl Island {
     /// the size steps start from wherever the island is now
     fn play(&mut self, mut w: Vec<K>, mut h: Vec<K>, fin: Vec<K>, fout: Vec<K>) { w.insert(0, (0.0, self.w.x, Lin)); h.insert(0, (0.0, self.h.x, Lin)); self.fin = Fade::at(anim::at(0.0, &fin)); self.fout = Fade::at(anim::at(0.0, &fout)); self.flow = Some(Flow { t: 0.0, w, h, fin, fout, shake: false }); }
     fn lock(&mut self, m: &Model) -> bool {
-        let s = m.scan.0; if s == self.scan || self.then.is_some() { return false; } let was = std::mem::replace(&mut self.scan, s); let (rw, rest) = (View::Lock.size(m).0 as f64, blob(m)); let (w, h) = (self.w.x, self.h.x);
+        let s = looks(m); if self.then.is_some() { return false; }
+        // what runs came, went or takes more room
+        if s == self.scan { let (z, now) = (View::Lock.size(m), (self.w.to, self.h.to)); if self.flow.is_some() || self.waits(m).is_none() || now == (z.0 as f64, z.1 as f64) { return false; } self.size(z); return true; } let was = std::mem::replace(&mut self.scan, s); let (rw, rest) = (View::Lock.size(m).0 as f64, blob(m)); let (w, h) = (self.w.x, self.h.x);
         let (kw, kh) = match s {
             Scan::Wait if was == Scan::Seen => return true, Scan::Wait | Scan::Seen => { if was == Scan::Wait || was == Scan::Seen { return true; } (vec![(620.0, 5.17, E::Spring)], vec![(560.0, 1.6, E::Spring)]) }
             Scan::Rest => (vec![(560.0, rw, E::Spring)], vec![(500.0, 1.0, E::Spring)]),
@@ -104,6 +109,8 @@ impl Island {
         };
         let (a, b) = (self.fin.x, self.fout.x); self.play(kw, kh, vec![(0.0, a, Lin), (150.0, 1.0, Lin)], vec![(0.0, b, Lin), (100.0, 0.0, Lin)]); if let Some(f) = &mut self.flow { f.shake = s == Scan::No; } true
     }
+    /// the padlock stands beside the pill, open or closed: nobody looks for a face
+    fn waits(&self, m: &Model) -> Option<bool> { if self.cur != View::Lock || self.then.is_some() { return None; } let t = m.now - m.scan.1; match looks(m) { Scan::Rest => Some(false), Scan::No if t > 0.95 => Some(false), Scan::Yes if t > 4.0 => Some(true), _ => None } }
     fn size(&mut self, s: (f32, f32, f32)) { self.w.go_auto(s.0 as f64); self.h.go_auto(s.1 as f64); self.rad.go_auto(s.2 as f64); }
     fn arrive(&mut self, v: View, m: &Model, wait: f64) { self.size(v.size(m)); self.fin.go(1.0, 65.0, wait); if v.tabs() { self.tabs.go(1.0, 65.0, wait + if self.film { 200.0 } else { 17.0 }); } }
     /// true while anything still moves
@@ -135,6 +142,10 @@ impl Island {
         if let Some(v) = self.then { if (self.w.x - self.w.to).abs() < 0.12 && self.h.x < 1.15 { self.then = None; self.arrive(v, m, 130.0); } on = true; }
         if self.fout.x <= 0.0 { self.prev = None; self.gone = None; }
         let (v, half) = if self.then.is_some() { (View::Lock, self.w.to / 2.0) } else { (self.cur, self.flow.as_ref().map_or(self.w.to, |f| f.w.last().map_or(0.0, |k| k.1)) / 2.0) }; on |= self.balls.step(dt, m, v, half, self.w.x / 2.0);
+        // the right end of the pill stays where that of the resting one is, and the pill grows to the left
+        let wait = self.waits(m); let to = if wait.is_some() { (BLOB as f64 - View::Lock.size(m).0 as f64) / 2.0 } else { 0.0 }; if self.shift.to != to { let kind = if self.flow.is_none() { self.w.kind } else { GROW }; self.shift.go(to, kind); } on |= self.shift.step(dt);
+        on |= self.balls.padlock(dt, wait, self.shift.x + self.w.x / 2.0);
+        let runs = wait.and_then(|_| m.on_lock()); if runs != self.runs { if self.idle.x <= 0.0 { self.runs = runs; } else if self.idle.to != 0.0 { self.idle.go(0.0, 110.0, 0.0); } } if self.runs.is_some() && runs == self.runs && self.idle.to != 1.0 { self.idle.go(1.0, 200.0, 120.0); } on |= self.idle.step(dt);
         if (m.now - self.came) > 0.45 { self.slide = 0.0; } on || self.running(m)
     }
     /// the content itself moves at full speed: a message coming in, the Face ID rings, the opening lock
@@ -149,7 +160,7 @@ impl Island {
         // as on the Mac: at rest it grows evenly by 15 %, a pill with something in it only a little
         let (l, w, h) = (self.lift.x as f32, self.w.x as f32, self.h.x as f32); let full = crate::drop::smooth(2.1, 3.2, w); let more = |rest: f32, pill: f32| l * (rest * (1.0 - full) + pill * full);
         let (w, h) = ((w + more(0.15 * w, 0.2) + self.balls.swell()) * u, (h + more(0.15 * h, 0.1)) * u);
-        let dx = self.flow.as_ref().filter(|f| f.shake).map_or(0.0, |f| 0.28 * u * anim::atf(f.t, &[(150.0, 0.0, Lin), (200.0, -1.0, Lin), (270.0, 1.0, Lin), (340.0, -0.8, Lin), (410.0, 0.6, Lin), (480.0, -0.3, Lin), (580.0, 0.0, Out)])); r(cx - w / 2.0 + dx + self.lean.0.x as f32 * u, top + self.lean.1.x as f32 * u, w, h)
+        let dx = self.flow.as_ref().filter(|f| f.shake).map_or(0.0, |f| 0.28 * u * anim::atf(f.t, &[(150.0, 0.0, Lin), (200.0, -1.0, Lin), (270.0, 1.0, Lin), (340.0, -0.8, Lin), (410.0, 0.6, Lin), (480.0, -0.3, Lin), (580.0, 0.0, Out)])); r(cx - w / 2.0 + dx + (self.lean.0.x + self.shift.x) as f32 * u, top + self.lean.1.x as f32 * u, w, h)
     }
     /// where the mouse counts, in the same places as `draw`: the pill or page up to the top edge, the tab bar below it and the balls beside it
     pub fn area(&self, m: &Model, cx: f32, top: f32, u: f32) -> R {
@@ -195,7 +206,9 @@ impl Island {
             p.layer(q, rad, f * a, || { let blur = if f < 1.0 && (coming || !v.big()) { (1.0 - f) * 0.22 * u } else { 0.0 }; p.blurred(blur, |bp| { let mut b = Ui { page: None, p: bp, m, u: big, hits: &mut *ui.hits, hover: None, note, age }; let ms = (m.now - self.came) * 1000.0; let dx = self.slide * u / 31.0 * if coming { anim::atf(ms, &[(0.0, 24.0, Lin), (420.0, 0.0, E::Spring)]) } else { anim::atf(ms, &[(0.0, 0.0, Lin), (220.0, -24.0, Out)]) }; if dx == 0.0 { b.draw(v, full) } else { bp.moved(dx, 0.0, || b.draw(v, full)) } }) });
         };
         if let Some(v) = self.prev { show(v, self.gone.as_ref(), self.fout.x as f32, false, &mut ui); ui.hits.retain(|h| matches!(h.act, Act::Ball(_))); }
-        if self.then.is_none() { show(self.cur, self.note.as_ref(), self.fin.x as f32, true, &mut ui); }
+        let idle = self.idle.x as f32; let scan = if self.cur == View::Lock && looks(m) != m.scan.0 { 1.0 - idle } else { 1.0 }; // a call rings while the camera looks
+        if self.then.is_none() { show(self.cur, self.note.as_ref(), self.fin.x as f32 * scan, true, &mut ui); }
+        if let (View::Lock, Some(v), true) = (self.cur, self.runs, idle > 0.0) { p.layer(q, rad, idle * a, || Ui { page: None, p, m, u, hits: &mut vec![], hover: None, note: None, age: 9999.0 }.on_lock(v, q)); }
         if let (View::Note, Some(n), None) = (self.cur, &self.note, self.then) { if let Some(g) = if matches!(n.n, Note::Toast(..)) { Some(Glow { c: Some(m.toast_c), ms: 1100.0, blur: 10.0, passes: 1.0 }) } else { n.n.glow() } { let t = (m.now - n.at) * 1000.0; if t < g.end() + 300.0 { p.edge(q, rad, &g, t, u / 31.0); } } }
         if self.cur.tabs() || d > 0.0 { let s = if self.film { smooth(0.84, 1.0, d) } else { smooth(0.55, 0.95, d) }; if s > 0.0 { ui.u = u * bar_zoom(m); ui.tab_bar(self.bar, self.has(), self.places(), &self.tab, s * a, self.busy_view()); } }
         self.hits = hits;
@@ -262,6 +275,20 @@ mod tests {
     #[test] fn hello_moves_until_it_is_written() { let mut m = Model::default(); let mut i = Island::new(); note(&mut m, Note::Hello); i.go(View::Note, &m); run(&mut i, &mut m, 1.7); assert!(i.step(1.0 / 144.0, &m)); run(&mut i, &mut m, 0.5); assert!(!i.step(1.0 / 144.0, &m)); }
     #[test] fn volume_over_music_folds_first() { let mut m = Model::default(); let mut i = Island::new(); i.go(View::Music, &m); run(&mut i, &mut m, 1.0); note(&mut m, Note::Volume(0.4, false)); i.go(View::Note, &m); run(&mut i, &mut m, 0.17); assert!(i.w.x < 2.1, "{}", i.w.x); run(&mut i, &mut m, 1.0); assert!((i.w.x - 6.3).abs() < 0.001); }
     #[test] fn another_message_replaces_the_first() { let mut m = Model::default(); let mut i = Island::new(); note(&mut m, Note::Caps(true)); i.go(View::Note, &m); run(&mut i, &mut m, 1.0); note(&mut m, Note::Light(2)); assert!(i.go(View::Note, &m)); assert_eq!(i.gone.as_ref().unwrap().n, Note::Caps(true)); run(&mut i, &mut m, 1.0); assert!((i.w.x - PILL as f64).abs() < 0.001); assert!(!i.go(View::Note, &m)); }
+    /// the waiting lock screen: what runs, a call, and back. Space twice, a song that ends and a call in the middle of everything end at the right size
+    #[test] fn the_lock_waits_with_the_padlock_beside_it() {
+        let mut m = Model::default(); let mut i = Island::new(); let go = |i: &mut Island, m: &mut Model, s: f64| { let mut x = i.rect(0.0, 0.0, 1.0); for _ in 0..(s * 200.0) as i32 { i.go(View::Lock, m); i.step(0.005, m); m.now += 0.005; let q = i.rect(0.0, 0.0, 1.0); assert!((q.x - x.x).abs() < 0.2 && (q.w - x.w).abs() < 0.3, "a jump from {x:?} to {q:?}"); x = q; } };
+        let at = |i: &Island, l: f32, w: f32| { let q = i.rect(0.0, 0.0, 1.0); assert!((q.x - l).abs() < 0.01 && (q.w - w).abs() < 0.01 && q.h == 1.0, "{q:?}"); };
+        go(&mut i, &mut m, 2.0); at(&i, -0.975, 1.95); assert!(i.runs.is_none() && (i.reach().1 - 2.215).abs() < 0.001);
+        m.track(&[Live::Rec]); m.rec = Some(0.0); go(&mut i, &mut m, 2.0); at(&i, -1.875, 2.85); assert_eq!((i.runs, i.idle.x), (Some(View::Rec), 1.0));
+        m.scan(Scan::Wait); go(&mut i, &mut m, 0.1); m.scan(Scan::Rest); go(&mut i, &mut m, 0.1); m.scan(Scan::Wait); m.track(&[Live::Rec, Live::Media]); go(&mut i, &mut m, 2.0); let q = i.rect(0.0, 0.0, 1.0); assert!((q.w - 5.17).abs() < 0.01 && q.cx().abs() < 0.01 && i.idle.x == 0.0 && i.reach().1 < 2.6);
+        // a call comes before the search for a face, without a name, and the search is still there after it
+        m.call = Some(Call { app: "WhatsApp".into(), who: "Ana".into(), phase: Phase::Ringing, since: m.now, muted: false, can_mute: false, can_end: false, can_answer: false, quiet: false }); go(&mut i, &mut m, 2.0); assert_eq!(i.runs, Some(View::Call)); assert_eq!(i.h.x, 1.0);
+        m.call = None; go(&mut i, &mut m, 2.0); assert!((i.w.x - 5.17).abs() < 0.01); m.scan(Scan::No); go(&mut i, &mut m, 0.5); m.scan(Scan::Wait); go(&mut i, &mut m, 0.2); m.scan(Scan::No); go(&mut i, &mut m, 3.0); at(&i, -1.875, 2.85); assert_eq!(i.runs, Some(View::Music));
+        m.track(&[]); m.rec = None; go(&mut i, &mut m, 2.0); at(&i, -0.975, 1.95); m.scan(Scan::Yes); go(&mut i, &mut m, 1.0); assert!((i.w.x - 5.17).abs() < 0.01); m.scan(Scan::Open); go(&mut i, &mut m, 1.0); at(&i, -0.975, 1.95); assert_eq!(i.reach().1, 0.0);
+        // an agent and a lesson never show there
+        m.track(&[Live::Ai, Live::Duo]); assert!(m.on_lock().is_none());
+    }
     #[test] fn a_password_plays_like_face_id() { let mut m = Model::default(); let mut i = Island::new(); i.go(View::Lock, &m); run(&mut i, &mut m, 1.0); m.scan(Scan::Yes); i.go(View::Lock, &m); run(&mut i, &mut m, 1.1); assert!((i.w.x - 5.17).abs() < 0.001 && (i.h.x - 1.6).abs() < 0.001, "{} {}", i.w.x, i.h.x); m.scan(Scan::Open); i.go(View::Lock, &m); run(&mut i, &mut m, 0.6); assert!((i.w.x - 1.95).abs() < 0.001 && i.h.x == 1.0); }
     #[test] fn face_id_opens_the_card_then_rests_small() {
         let mut m = Model::default(); let mut i = Island::new(); i.go(View::Lock, &m); run(&mut i, &mut m, 1.0); m.scan(Scan::Wait); i.go(View::Lock, &m); run(&mut i, &mut m, 1.0); assert!((i.h.x - 1.6).abs() < 0.001);
