@@ -1,6 +1,6 @@
 # Test report
 
-1 January 2027, branch `wip`, build `2.1.1+202701011740`. One PC: Ryzen 7 250, RTX 5060, 16 GB, Windows 11 build 26300, 1920 x 1080 at 125 %, 144 Hz.
+1 January 2027, branch `wip`, build `2.1.1+202701011750`. One PC: Ryzen 7 250, RTX 5060, 16 GB, Windows 11 build 26300, 1920 x 1080 at 125 %, 144 Hz.
 "Passed" means that it ran and the result was seen. Everything else is under "Not tested".
 
 ## Bugs
@@ -51,7 +51,7 @@ CPU is a share of one core, release build, 60 s each. Idle, music and Meet were 
 | Microphone watch | | 1.1 to 1.7 ms every 2 s, about 0.07 %. Audio session events were not built, so they were not measured |
 | Lock, picture wallpaper | under 1 % | Not measured yet |
 | Lock, video wallpaper | report it | Not measured yet |
-| After 2 hours | no growth | Measured now on this build, from 17:42 |
+| After 2 hours | no growth | Measured now on this build, from 17:51 |
 
 ## Screens, simulated
 
