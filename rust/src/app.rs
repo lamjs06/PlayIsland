@@ -128,7 +128,7 @@ pub fn run(o: Opts) -> Result<()> { unsafe {
     loop {
         let mut msg = MSG::default(); while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() { if msg.message == WM_QUIT { return Ok(()); } let _ = TranslateMessage(&msg); DispatchMessageW(&msg); }
         for (h, m, w, l) in LATE.with(|q| std::mem::take(&mut *q.borrow_mut())) { with(|a| a.message(h, m, w, l)); }
-        let wait = with(|a| { if let Some(b) = &mut bench { b.run(a); } let w = a.turn(); if a.see.is_some() && w > 0.0 { w.min(if a.i.cur.glassy() || !a.filmed() { 1.0 / 60.0 } else { 0.25 }) } else { w } }).unwrap_or(0.01); if wait < 0.0 { return Ok(()); }
+        let wait = with(|a| { if let Some(b) = &mut bench { b.run(a); } let w = a.turn(); let w = bench.as_ref().map_or(w, |b| w.min((b.at - a.m.now).max(0.0))); if a.see.is_some() && w > 0.0 { w.min(if a.i.cur.glassy() || !a.filmed() { 1.0 / 60.0 } else { 0.25 }) } else { w } }).unwrap_or(0.01); if wait < 0.0 { return Ok(()); }
         if wait > 0.0 { MsgWaitForMultipleObjectsEx(None, (wait * 1000.0).ceil().min(60_000.0) as u32, QS_ALLINPUT, MWMO_INPUTAVAILABLE); }
     }
 } }
@@ -182,7 +182,7 @@ mod geometry_tests {
     /// what is drawn and what takes the mouse, on every screen of the matrix, with and without the menu bar of WacOS
     #[test] fn the_pill_and_its_mouse_area_match_on_every_screen() {
         println!("{:>11} {:>5} {:>7} {:>5} {:>4} {:>20} {:>20}", "screen", "scale", "bar", "pill", "top", "drawn (with lyrics)", "takes the mouse");
-        for (w, h) in [(1920, 1080), (2560, 1440), (3840, 2160), (1366, 768), (1280, 720), (3440, 1440), (1080, 1920)] { for sc in [1.0, 1.25, 1.5, 2.0f32] { for bar in [None, Some((30.4 * sc).floor())] {
+        for (w, h) in [(1920, 1080), (2560, 1440), (3840, 2160), (1366, 768), (1280, 720), (1920, 1200), (3440, 1440), (1080, 1920)] { for sc in [1.0, 1.25, 1.5, 1.75, 2.0f32] { for bar in [None, Some((30.4 * sc).floor())] {
             let mon = RECT { left: 0, top: 0, right: w, bottom: h }; let (u, top) = fit((w, h), sc, bar, None, None, false); let own = bar.unwrap_or(0.0); let at = format!("{w}x{h} at {sc}, bar {bar:?}");
             // large enough to read and to hit, not more than a tenth of the screen, and inside the bar when there is one
             assert!(u >= if bar.is_some() { 24.0 } else { 32.0 } * sc - 2.5, "{at}: too small, {u}"); assert!(u < 0.1 * w.min(h) as f32, "{at}: too large, {u}"); assert!(top >= 2.0 && (bar.is_none() || top + u <= own), "{at}: not in the bar");
@@ -218,13 +218,23 @@ mod geometry_tests {
 struct Bench { out: String, at: f64, step: usize, rows: String }
 impl Bench { fn run(&mut self, a: &mut App) {
     // self-driven open/close, for the frame-time check; the second round comes after the Home page was changed and the island was away for a moment
-    if a.m.now < self.at { return; } let v = [View::Home, View::Music, View::Grid, View::Music, View::Stats, View::Music, View::Calendar, View::Music]; let n = v.len() + 1; let (round, k) = (self.step / n, self.step % n);
+    if a.m.now < self.at { return; } if let Ok(s) = std::env::var("PLAYISLAND_STATE") { return self.hold(a, &s); } let v = [View::Home, View::Music, View::Grid, View::Music, View::Stats, View::Music, View::Calendar, View::Music]; let n = v.len() + 1; let (round, k) = (self.step / n, self.step % n);
     if k == 0 { a.frames.clear(); a.slow.clear(); if round == 1 { if data_dir().join("PlayIsland.exe").exists() { a.act(Act::EditHome, 0.0); self.at = a.m.now + 6.0; self.step += 1; return; } let _ = std::fs::write(data_dir().join("style.json"), r#"{"home":["player","stats","notes"]}"#); a.settings(); a.show_island(false); a.full = true; } }
     if k == 0 && round == 1 && a.full { a.full = false; a.show_island(true); self.at = a.m.now + 0.5; self.step += 1; return; }
     if round > 1 { let _ = std::fs::write(&self.out, &self.rows); unsafe { PostQuitMessage(0); } self.at = 1e9; return; }
     if k < v.len() { a.i.go(v[k], &a.m); a.opened = v[k].big().then_some(v[k]); a.dirty = true; a.leave = None; self.step += 1; self.at = a.m.now + 0.9; }
     else { let mut f = a.frames.clone(); f.sort_by(f32::total_cmp); let n = f.len().max(1); let mut w = a.slow.clone(); w.sort_by(f32::total_cmp); if f.is_empty() { f.push(0.0); w.push(0.0); } self.rows += &format!("round {round}: frames {} mean {:.2} p50 {:.2} p99 {:.2} max {:.2} over 10.4 ms {} | drawing alone p50 {:.2} p99 {:.2} max {:.2}\n", f.len(), f.iter().sum::<f32>() / n as f32, f[n / 2], f[n * 99 / 100], f[n - 1], f.iter().filter(|x| **x > 10.4).count(), w[n / 2], w[n * 99 / 100], w[n - 1]); self.step += 1; }
-} }
+}
+    /// PLAYISLAND_STATE: "idle", "music", "agent", "meet", "lock", "lock-music" or "lock-rec", held for PLAYISLAND_SECS seconds. How much of one core this program used goes to the file. The lock covers the screen and opens by itself
+    fn hold(&mut self, a: &mut App, s: &str) {
+        use windows::Win32::System::Threading::*; let cpu = || unsafe { let mut t = [FILETIME::default(); 4]; let [a, b, c, d] = &mut t; let _ = GetProcessTimes(GetCurrentProcess(), a, b, c, d); [t[2], t[3]].iter().map(|f| ((f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64) as f64 / 1e7).sum::<f64>() };
+        let secs = std::env::var("PLAYISLAND_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(60.0); self.step += 1; match self.step {
+            1 => { let now = a.m.now; if s.ends_with("music") { a.event(Ev::Media(Some(Media { title: "Song".into(), artist: "Artist".into(), playing: true, rate: 1.0, end: 3000.0, at: now, ..Default::default() }), true)); } if s == "agent" { a.event(Ev::Agents(vec![Agent { id: "claude".into(), name: "Claude".into(), since: now, ..Default::default() }])); } if s == "meet" { a.event(Ev::Meet(Some(crate::meet::Meet { who: "abc-defg-hij".into(), mic: Some(true), cam: Some(true), end: true }))); } if s == "lock-rec" { a.m.rec = Some(now); } if s.starts_with("lock") { a.lock("bench"); } self.at = now + 8.0; }
+            2 => { self.rows = format!("{} {}", cpu(), a.m.now); self.at = a.m.now + secs; }
+            3 => { let v: Vec<f64> = self.rows.split(' ').filter_map(|x| x.parse().ok()).collect(); let _ = std::fs::write(&self.out, format!("{s}: {:.2} % of one core over {secs} s, showing {:?}", 100.0 * (cpu() - v[0]) / (a.m.now - v[1]), a.i.cur)); a.m.rec = None; if a.locked { a.start_unlock("bench"); } self.at = a.m.now + 2.0; }
+            _ => unsafe { PostQuitMessage(0); } }
+    }
+}
 impl App {
     fn new(g: Gfx, rx: std::sync::mpsc::Receiver<Ev>, t0: Instant, style: serde_json::Value, geo: Geo, (vis, inp, lockw): (HWND, HWND, HWND), demo: Option<f64>) -> App {
         App { meet: None, near: 0.0, film_at: 0.0, beside_at: 0.0, hold_at: None, drawn: (0.0, 0.0), voice: None, quick: None, pics: None, top_at: 0.0, tops: 0, lifted: None, pair: false, asked: String::new(), slow: vec![], keep: None, sending: None, look_on: false, hush: 0.0, held: None, spot: Default::default(), pick: 0, slow_until: 0.0, no_script: false, sent_at: None, g, rx, t0, m: Model::default(), i: Island::new(), l: Lock::new(), style, geo, vis, inp, lockw, blanks: vec![], isurf: None, see: None, see_at: 0.0, shot_at: 0.0, hit: RECT::default(), newer: None, blur: None, lsurf: None, engine: None, glass: None, rect: RECT::default(), moving: false, last: t0, dirty: true, locked: false, full: false, leave: None, down: None, clear: 0.0, look_at: 0.0, trim: Some(6.0), wall_stamp: String::new(), art: None, face: None, opened: None, rec: None, muted: sys::get_volume().map(|v| v.1), power0: (false, false), real: None, low: 0, demo, grab: None, then_music: false, goal: None, ask: 0.0, frames: vec![], quiet: None, paused_at: 0.0, rest: None, wheel: 0.0, chime: 0.0, track: false, miss: false, review: false, broken: std::env::var("PLAYISLAND_GLASS_BREAK").ok().and_then(|s| s.parse().ok()), relook: None, tuck: Tuck { up: Spring::at(0.0), under: false, out: 4.0, check: Some(0.0), peek: None, last: (View::Idle, String::new()) }, stat: std::env::var_os("PLAYISLAND_STATS").map(|_| ([0; 3], 0.0)), nonces: HashMap::new(), back: None, half: 0, look_s: 0.0, work: 0.0, rang: 0, joined: vec![], hello: None }

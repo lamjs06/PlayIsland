@@ -14,7 +14,7 @@ struct Film { out: ID3D11Texture2D, inn: ID3D11Texture2D, copy: ID3D11Texture2D,
 impl Video {
     /// `v` is an empty layer of the lock window. `film`: the page draws the frames, and the layer stays empty. `at`: seconds to start from
     pub fn new(g: &Gfx, file: &Path, dc: &IDCompositionDevice, v: IDCompositionVisual, size: (u32, u32), film: bool, at: f64) -> Result<Video> { unsafe {
-        if !has_media() { return Err(Error::empty()); } MFStartup(MF_VERSION, MFSTARTUP_FULL)?; let mut d = None; D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, None, D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut d), None, None)?;
+        if !has_media() || std::env::var_os("PLAYISLAND_WARP").is_some() { return Err(Error::empty()); } MFStartup(MF_VERSION, MFSTARTUP_FULL)?; let mut d = None; D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, None, D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut d), None, None)?;
         let d: ID3D11Device = d.ok_or_else(Error::empty)?; let _ = d.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true); let (mut t, mut m) = (0, None); MFCreateDXGIDeviceManager(&mut t, &mut m)?; let m = m.ok_or_else(Error::empty)?; m.ResetDevice(&d, t)?;
         let ready = Arc::new(AtomicBool::new(false)); let tell: IMFMediaEngineNotify = Tell(ready.clone()).into(); let mut a = None; MFCreateAttributes(&mut a, 4)?; let a = a.ok_or_else(Error::empty)?;
         a.SetUnknown(&MF_MEDIA_ENGINE_CALLBACK, &tell)?; a.SetUnknown(&MF_MEDIA_ENGINE_DXGI_MANAGER, &m)?; if !film { a.SetUnknown(&MF_MEDIA_ENGINE_PLAYBACK_VISUAL, &v)?; } a.SetUINT32(&MF_MEDIA_ENGINE_VIDEO_OUTPUT_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM.0 as u32)?;
@@ -73,6 +73,12 @@ pub fn still(video: &Path) -> Option<std::path::PathBuf> {
 }
 #[cfg(test)]
 #[test] fn mov_plays_too() { assert!(playable(Path::new("a.MOV")) && playable(Path::new("a b.mp4")) && !playable(Path::new("a.jpg")) && !playable(Path::new("mov"))); }
+/// a PC without a graphics card: the video is refused, and the picture below it stays. Alone, because the switch counts for the whole program: cargo test no_card -- --ignored
+#[cfg(test)]
+#[test] #[ignore = "run it alone"] fn no_card_leaves_the_picture() { unsafe {
+    use windows::Win32::UI::WindowsAndMessaging::*; std::env::set_var("PLAYISLAND_WARP", "1"); let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); let g = crate::gfx::Gfx::new().unwrap(); let h = CreateWindowExW(WS_EX_TOOLWINDOW, w!("Static"), None, WS_POPUP, 0, 0, 64, 64, None, None, None, None).unwrap();
+    let mut s = crate::gfx::Surface::new(&g, h, 64, 64).unwrap(); let f = data_dir().join("wallpaper.mp4"); for film in [false, true, false] { s.play(&g, &f, (64, 64), film); assert!(!s.video(1.0, false) && s.roll() == (false, false)); } assert!(s.frame(&g, |p| p.dot(32.0, 32.0, 9.0, crate::gfx::WHITE)).is_ok());
+} }
 #[cfg(test)]
 #[test] fn no_black_bars() { let q = fill((1080, 1920), (1920, 1080)); assert!(q.left == 0.0 && (q.bottom - q.top - 0.3164).abs() < 0.001); let q = fill((3840, 1080), (1920, 1080)); assert!((q.left - 0.25).abs() < 0.001 && q.top == 0.0); }
 /// the real video wallpaper with glass, then the charger out and in again. Needs a wallpaper.mp4 and a graphics card:
