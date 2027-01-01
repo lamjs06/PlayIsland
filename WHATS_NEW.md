@@ -13,6 +13,7 @@ Not released yet. The island and the lock screen follow the real Mac more closel
 - Fixed: "Notch" in Settings, Dynamic Island, Island shape did nothing (issue 10). The island now hangs at the top edge like the notch of a MacBook.
 - Fixed: PlayIsland did not start on Windows N, which comes without the media parts.
 - Fixed: on a Windows that prefers Chinese but has no Chinese language pack, the installer showed empty boxes. It now speaks English there.
+- Fixed: the mouse pointer stays visible on everything larger than the small island, such as a Quick Share request. Only the small island at rest hides it.
 - Fixed: the island did not start when you closed the welcome half way.
 - Better: large pages are sharp and complete on 4K screens with 200 % and more.
 - **Settings button** on the widgets page of the island.

@@ -1,4 +1,4 @@
-//! The island takes the pointer in: it shrinks to nothing when it touches a pill, as on the Mac (100 ms), and comes back when a page opens.
+//! The island takes the pointer in: it shrinks to nothing when it touches the small island at rest, as on the Mac (100 ms), and comes back when the island gets larger.
 //! It is the real pointer of Windows in smaller copies, so its look and speed stay your own.
 use windows::Win32::{Graphics::Gdi::*, UI::WindowsAndMessaging::*};
 use std::cell::RefCell;

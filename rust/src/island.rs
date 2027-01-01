@@ -108,7 +108,8 @@ impl Island {
     fn arrive(&mut self, v: View, m: &Model, wait: f64) { self.size(v.size(m)); self.fin.go(1.0, 65.0, wait); if v.tabs() { self.tabs.go(1.0, 65.0, wait + if self.film { 200.0 } else { 17.0 }); } }
     /// true while anything still moves
     pub fn step(&mut self, dt: f64, m: &Model) -> bool {
-        let taken = self.over && !self.cur.big() && !self.cur.page(); let sip = taken as u8 as f64; if self.sip.to != sip { self.sip.go(sip, 100.0, 0.0); }
+        let taken = self.over && !self.cur.big() && !self.cur.page(); // only the small island at rest takes the pointer in: anything larger is there to be clicked
+        let sip = (self.over && self.cur == View::Idle && self.then.is_none()) as u8 as f64; if self.sip.to != sip { self.sip.go(sip, 100.0, 0.0); }
         // measured on the Mac: up to 0.07 P to the side and 0.06 P down, after the pointer
         let to = if taken { ((0.065 * self.mouse.0).clamp(-0.09, 0.09), (0.1 * self.mouse.1).clamp(-0.035, 0.065)) } else { (0.0, 0.0) }; let kind = Kind { response: 0.24, damping: 1.0 }; if self.lean.0.to != to.0 { self.lean.0.go(to.0, kind); } if self.lean.1.to != to.1 { self.lean.1.go(to.1, kind); }
         let ball = (self.cur == View::Orb && self.then.is_none()) as u8 as f64; if self.ball.to != ball { self.ball.go(ball, if ball > 0.0 { 100.0 } else { 80.0 }, 0.0); }
@@ -228,6 +229,8 @@ impl Island {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// the pointer goes only into the small island at rest; on everything you click it stays
+    #[test] fn the_pointer_stays_on_what_you_click() { let m = Model::default(); for (v, k) in [(View::Idle, 1.0), (View::Offer, 0.0), (View::Prog, 0.0), (View::ProgDone, 0.0), (View::Need, 0.0), (View::Note, 0.0), (View::Music, 0.0), (View::Idle, 1.0)] { let mut i = Island::new(); i.over = true; for _ in 0..100 { i.step(0.005, &m); } assert_eq!(i.sip.x, 1.0); i.go(v, &m); for _ in 0..300 { i.step(0.005, &m); } assert_eq!(i.sip.x, k, "{v:?}"); } }
     /// an open page that nobody touches costs nothing
     #[test] fn an_open_page_comes_to_rest() { let mut m = Model::default(); let mut i = Island::new(); i.go(View::Home, &m); run(&mut i, &mut m, 3.0); assert!(!i.step(1.0 / 144.0, &m), "drip {} tab {} {}", i.drip.x, i.tab.pos.x, i.tab.lift.x); i.go(View::Grid, &m); run(&mut i, &mut m, 3.0); assert!(!i.step(1.0 / 144.0, &m)); assert_eq!(i.tab.pos.x, tab_of(View::Grid) as f64); }
     /// the lists grow after the window was made: that does not happen in `room`. Pages, pills and messages, also when they are stopped half way, with all balls beside them, the swell under the mouse and the tab bar: all of it stays inside the window
