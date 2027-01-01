@@ -166,7 +166,9 @@ fn notch(st: &serde_json::Value) -> bool { st["shape"] == "notch" }
 /// Without a bar the pill is 32 px high at 100 %: its smallest text is then as large as the small text of Windows. A large screen with a small scale counts as a larger one, or the pill would be tiny there
 fn fit((w, h): (i32, i32), sc: f32, bar: Option<f32>, size: Option<f64>, off: Option<f64>, notch: bool) -> (f32, f32) {
     let sc = sc.clamp(1.0, 5.0); let b = bar.filter(|b| (24.0 * sc..=80.0 * sc).contains(b)).unwrap_or(40.0 * sc.max(w.min(h) as f32 / 1440.0));
-    let gap = (b * 0.11).round(); let u = ((b - 2.0 * gap) * size.unwrap_or(100.0).clamp(60.0, 140.0) as f32 / 100.0).round(); if notch { return ((u + 2.0 * gap).round(), 0.0); } (u, gap + off.unwrap_or(0.0).clamp(-15.0, 15.0) as f32 * sc)
+    let gap = (b * 0.11).round(); let u = ((b - 2.0 * gap) * size.unwrap_or(100.0).clamp(60.0, 140.0) as f32 / 100.0).round(); let top = gap + off.unwrap_or(0.0).clamp(-15.0, 15.0) as f32 * sc;
+    // the notch reaches from the edge of the screen to where the pill would end, but stays large enough to read
+    if notch { return ((u + top).round().max((0.75 * u).round()), 0.0); } (u, top)
 }
 /// the window of the island: in the middle of the top edge, and never wider than the screen. `room`: what it needs, in P
 fn window(m: RECT, u: f32, top: f32, room: (f32, f32)) -> RECT { let w = ((room.0 * u).ceil() as i32).min(m.right - m.left); RECT { left: (m.left + m.right - w) / 2, top: m.top, right: (m.left + m.right + w) / 2, bottom: m.top + ((top + room.1 * u).ceil() as i32).min(m.bottom - m.top) } }
@@ -180,7 +182,7 @@ mod geometry_tests {
     /// what is drawn and what takes the mouse, on every screen of the matrix, with and without the menu bar of WacOS
     #[test] fn the_pill_and_its_mouse_area_match_on_every_screen() {
         println!("{:>11} {:>5} {:>7} {:>5} {:>4} {:>20} {:>20}", "screen", "scale", "bar", "pill", "top", "drawn (with lyrics)", "takes the mouse");
-        for (w, h) in [(1920, 1080), (2560, 1440), (3840, 2160), (1366, 768), (1280, 720), (3440, 1440), (1080, 1920)] { for sc in [1.0, 1.25, 1.5f32] { for bar in [None, Some((30.4 * sc).floor())] {
+        for (w, h) in [(1920, 1080), (2560, 1440), (3840, 2160), (1366, 768), (1280, 720), (3440, 1440), (1080, 1920)] { for sc in [1.0, 1.25, 1.5, 2.0f32] { for bar in [None, Some((30.4 * sc).floor())] {
             let mon = RECT { left: 0, top: 0, right: w, bottom: h }; let (u, top) = fit((w, h), sc, bar, None, None, false); let own = bar.unwrap_or(0.0); let at = format!("{w}x{h} at {sc}, bar {bar:?}");
             // large enough to read and to hit, not more than a tenth of the screen, and inside the bar when there is one
             assert!(u >= if bar.is_some() { 24.0 } else { 32.0 } * sc - 2.5, "{at}: too small, {u}"); assert!(u < 0.1 * w.min(h) as f32, "{at}: too large, {u}"); assert!(top >= 2.0 && (bar.is_none() || top + u <= own), "{at}: not in the bar");
@@ -196,6 +198,15 @@ mod geometry_tests {
                 if v == View::Music { assert_eq!((q.w / u * 10.0).round(), if sing { 82.0 } else { 44.0 }, "{at}"); assert!(q.w <= 0.62 * w as f32, "{at}: the lyrics take most of the screen"); } if v == View::Music && sing { println!("{:>11} {:>4}% {:>7} {u:>5} {top:>4} {:>20} {:>20}", format!("{w}x{h}"), sc * 100.0, bar.map_or("none".into(), |b| b.to_string()), format!("{:.0}..{:.0} x {:.0}..{:.0}", d.0, d.2, d.1, d.3), format!("{}..{} x {}..{}", n.left, n.right, n.top, n.bottom)); }
             } }
         } } }
+    }
+    /// Settings promises that both shapes end at the same height; a changed choice counts at once
+    #[test] fn the_notch_ends_where_the_pill_ends() {
+        let st = |s: &str| serde_json::json!({ "shape": s }); assert!(notch(&st("notch")) && !notch(&st("island")) && !notch(&serde_json::json!({})));
+        for s in [(1920, 1080), (3840, 2160), (1366, 768), (1080, 1920)] { for sc in [1.0, 1.25, 1.5, 2.0f32] { for bar in [None, Some(30.4 * sc)] { for (size, off) in [(100.0, 0.0), (140.0, 5.0), (60.0, 0.0), (100.0, -3.0)] {
+            let (p, n) = (fit(s, sc, bar, Some(size), Some(off), false), fit(s, sc, bar, Some(size), Some(off), true)); assert_eq!(n.1, 0.0); assert!((p.0 + p.1 - n.0).abs() <= 1.0, "{s:?} at {sc}: the pill ends at {}, the notch at {}", p.0 + p.1, n.0);
+            // its body begins above the screen, its lower edge is the lower edge of the island
+            let mut m = Model::default(); m.notch = true; let mut i = Island::new(); i.go(View::Music, &m); for _ in 0..400 { i.step(1.0 / 144.0, &m); } let q = i.rect(500.0, n.1, n.0); assert!(q.y == 0.0 && (q.h - n.0).abs() < 0.01);
+        } } } }
     }
     /// a bar that hides itself, is broken or is no bar at all does not count; neither do numbers from an old or damaged file
     #[test] fn odd_numbers_never_give_an_odd_island() {

@@ -951,12 +951,12 @@ partial class SettingsUi
         var c = Card(p, null);
         AddRow(c, "Dynamic Island", "Off hides the whole notch on the desktop. The lock screen keeps its own.", Switch(On("notch"), s => {
             style["notch"] = s.IsChecked == true; Save(); ShowIsland(prevH, prevY); Say("Dynamic Island: " + (s.IsChecked == true ? "on" : "off")); }));
-        // shape is read once at start, so PlayIsland restarts to switch (in the background: nothing locks)
+        // the running island sees the saved file and changes its shape at once
         var shapes = new StackPanel { Orientation = Orientation.Horizontal };
         foreach (string k in new[] { "island", "notch" })
         {
             string v = k; var r = new RadioButton { Style = (Style)Res("Pill"), GroupName = "shape", Content = Lang.T(k == "island" ? "Floating pill" : "Notch"), IsChecked = (S("shape") != "notch") == (k == "island") };
-            r.Checked += delegate { style["shape"] = v; Save(); ShowIsland(prevH, prevY); if (!Sys.Off && Sys.Running()) { Sys.StopLock(); Sys.StartLock(); } }; shapes.Children.Add(r);
+            r.Checked += delegate { style["shape"] = v; Save(); ShowIsland(prevH, prevY); }; shapes.Children.Add(r);
         }
         AddRow(c, "Home page", null, Btn("Edit", () => { if (!Sys.Running()) { Say("Start PlayIsland first"); return; } Asked("editHome"); }));
         AddRow(c, "Island shape", null, Segment(shapes));
