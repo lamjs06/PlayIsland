@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Identity values from Partner Center (reserved by the owner):
+    Package/Identity/Name                 = Jison.PlayIsland
+    Package/Identity/Publisher            = CN=7FC923EE-85A7-4405-8744-6AD191CC927A
+    Package/Properties/PublisherDisplayName = Jison
+  The Store re-signs the package. A local sideload test cert must use the same Publisher subject.
+  installer\msix\build.ps1 fills Version from rust\Cargo.toml.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:virtualization="http://schemas.microsoft.com/appx/manifest/virtualization/windows10"
+  IgnorableNamespaces="uap uap3 uap10 rescap desktop virtualization">
+
+  <Identity Name="Jison.PlayIsland"
+            Publisher="CN=7FC923EE-85A7-4405-8744-6AD191CC927A"
+            Version="2.1.1.0"
+            ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>PlayIsland</DisplayName>
+    <PublisherDisplayName>Jison</PublisherDisplayName>
+    <Description>Dynamic Island and lock screen for Windows</Description>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <!-- FLEX_VIRTUALIZATION -->
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+    <Resource Language="zh-cn" />
+  </Resources>
+
+  <Applications>
+    <Application Id="PlayIsland"
+                 Executable="PlayIsland.exe"
+                 EntryPoint="Windows.FullTrustApplication"
+                 uap10:RuntimeBehavior="packagedClassicApp"
+                 uap10:TrustLevel="mediumIL">
+      <uap:VisualElements DisplayName="PlayIsland"
+                          Description="Dynamic Island and lock screen for Windows"
+                          BackgroundColor="#000000"
+                          Square150x150Logo="Assets\Square150x150Logo.png"
+                          Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png"
+                         Square71x71Logo="Assets\Square71x71Logo.png"
+                         ShortName="PlayIsland" />
+      </uap:VisualElements>
+    </Application>
+
+    <Application Id="PlayIslandCore"
+                 Executable="PlayIslandCore.exe"
+                 EntryPoint="Windows.FullTrustApplication"
+                 uap10:RuntimeBehavior="packagedClassicApp"
+                 uap10:TrustLevel="mediumIL">
+      <uap:VisualElements DisplayName="PlayIsland"
+                          Description="PlayIsland island"
+                          BackgroundColor="#000000"
+                          Square150x150Logo="Assets\Square150x150Logo.png"
+                          Square44x44Logo="Assets\Square44x44Logo.png"
+                          AppListEntry="none" />
+      <Extensions>
+        <desktop:Extension Category="windows.startupTask"
+                           Executable="PlayIslandCore.exe"
+                           EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="PlayIslandStartup" Enabled="false" DisplayName="PlayIsland" />
+        </desktop:Extension>
+        <uap3:Extension Category="windows.appExecutionAlias"
+                        Executable="PlayIslandCore.exe"
+                        EntryPoint="Windows.FullTrustApplication">
+          <uap3:AppExecutionAlias>
+            <desktop:ExecutionAlias Alias="PlayIslandCore.exe" />
+          </uap3:AppExecutionAlias>
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <Capability Name="internetClient" />
+    <DeviceCapability Name="webcam" />
+    <DeviceCapability Name="microphone" />
+    <DeviceCapability Name="bluetooth" />
+    <!-- FLEX_CAPABILITY -->
+  </Capabilities>
+</Package>

@@ -40,6 +40,10 @@ static class Tasks
 {
     static dynamic Root() { dynamic s = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service")); s.Connect(); return s.GetFolder("\\"); }
     public static bool Has(string name) { try { return Root().GetTask(name) != null; } catch (Exception) { return false; } }
+    public static string Command(string name)
+    {
+        try { dynamic t = Root().GetTask(name); return (string)t.Definition.Actions[1].Path; } catch (Exception) { return ""; }
+    }
     // 6: make it or replace it; 3: runs only while this user is signed in, so no password is asked for
     public static void Add(string name, string xml) { Root().RegisterTask(name, xml, 6, null, null, 3, null); }
     public static bool Remove(string name) { if (!Has(name)) return true; try { Root().DeleteTask(name, 0); } catch (Exception) { } return !Has(name); }

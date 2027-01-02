@@ -275,7 +275,7 @@ fn read_stream(l: &windows::Storage::Streams::RandomAccessStreamReference) -> Re
 /// the tick of the timer ruler. Six players, so fast ticks overlap instead of cutting each other off
 pub fn tick() {
     use windows::Win32::Media::Audio::*; static T: std::sync::OnceLock<Option<std::sync::mpsc::SyncSender<()>>> = std::sync::OnceLock::new();
-    let t = T.get_or_init(|| { let b = std::fs::read(crate::util::data_dir().join("tick.wav")).ok().filter(|b| b.len() > 44)?; let (s, r) = std::sync::mpsc::sync_channel::<()>(1); small_thread("tick", move || unsafe {
+    let t = T.get_or_init(|| { let b = std::fs::read(crate::util::shipped("tick.wav")).ok().filter(|b| b.len() > 44)?; let (s, r) = std::sync::mpsc::sync_channel::<()>(1); small_thread("tick", move || unsafe {
         let mut pcm = b[44..].to_vec(); let f = WAVEFORMATEX { wFormatTag: 1, nChannels: 1, nSamplesPerSec: 44100, nAvgBytesPerSec: 88200, nBlockAlign: 2, wBitsPerSample: 16, cbSize: 0 };
         // shortcut: the format of our own tick.wav is fixed here, read the header if the file ever changes
         const Z: u32 = std::mem::size_of::<WAVEHDR>() as u32;

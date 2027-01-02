@@ -1,8 +1,10 @@
 # Builds dist\PlayIsland.exe: the one file people download from GitHub Releases.
-#   powershell -ExecutionPolicy Bypass -File .\installer\build.ps1 [-Version 2.1.1]
+#   powershell -ExecutionPolicy Bypass -File .\installer\build.ps1 [-Version 2.1.1] [-Store]
+# -Store: no embedded app.zip, no GitHub updater. Used by installer\msix\build.ps1.
 # Uses only what ships with Windows (.NET Framework csc + System.Drawing).
-param([string]$Version)
+param([string]$Version, [switch]$Store)
 $ErrorActionPreference = 'Stop'
+if (-not (Get-Command cargo -ErrorAction SilentlyContinue) -and (Test-Path "$env:USERPROFILE\.cargo\bin\cargo.exe")) { $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH" }
 Add-Type -AssemblyName System.Drawing, System.IO.Compression, System.IO.Compression.FileSystem
 $repo = Split-Path $PSScriptRoot -Parent
 # rust\Cargo.toml is the one place for the version
@@ -49,7 +51,9 @@ $files = @('buds.png', 'LICENSE', 'rust\fonts\LICENSES.txt', 'agents\chime.wav',
 # ---- the Rust app and the Face ID helper ----
 # Rust writes the full paths of its libraries into the exe, and with them the name of your user folder. This cuts that part off
 $cargo = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { "$env:USERPROFILE\.cargo" }
-Push-Location "$repo\rust"; try { cargo build --release --locked --config "target.x86_64-pc-windows-msvc.rustflags=['--remap-path-prefix=$cargo=cargo']"; if ($LASTEXITCODE) { throw 'cargo build failed' } } finally { Pop-Location }
+$cargoArgs = @('build', '--release', '--locked', '--config', "target.x86_64-pc-windows-msvc.rustflags=['--remap-path-prefix=$cargo=cargo']")
+if ($Store) { $cargoArgs += @('--features', 'store') }
+Push-Location "$repo\rust"; try { cargo @cargoArgs; if ($LASTEXITCODE) { throw 'cargo build failed' } } finally { Pop-Location }
 # who made it and which version: every program of ours says so
 $v = ($Version -replace '[+-].*$')
 Set-Content "$obj\Version.cs" @"
@@ -60,12 +64,15 @@ Set-Content "$obj\Version.cs" @"
 [assembly: System.Reflection.AssemblyCopyright("Copyright (c) 2026 lamjs06. MIT License")]
 "@ -Encoding ASCII
 & "$repo\rust\face\build.ps1" -Out "$obj\face" -Info "$obj\Version.cs"
-$zipPath = "$obj\app.zip"; $zip = [IO.Compression.ZipFile]::Open($zipPath, 'Create')
-try {
-  foreach ($p in @("$repo\rust\target\release\playisland.exe", 'PlayIslandCore.exe'), @("$obj\face\FaceHelper.exe", 'FaceHelper.exe'), @("$obj\face\FaceCam.dll", 'FaceCam.dll')) { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $p[0], $p[1]) }
-  foreach ($f in $files) { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $repo $f), ($f -replace '\\', '/')) }
-  foreach ($f in 'icon.png', 'icon.ico', 'version.txt') { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, "$obj\$f", $f) }
-} finally { $zip.Dispose() }
+$zipPath = "$obj\app.zip"
+if (-not $Store) {
+  $zip = [IO.Compression.ZipFile]::Open($zipPath, 'Create')
+  try {
+    foreach ($p in @("$repo\rust\target\release\playisland.exe", 'PlayIslandCore.exe'), @("$obj\face\FaceHelper.exe", 'FaceHelper.exe'), @("$obj\face\FaceCam.dll", 'FaceCam.dll')) { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $p[0], $p[1]) }
+    foreach ($f in $files) { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $repo $f), ($f -replace '\\', '/')) }
+    foreach ($f in 'icon.png', 'icon.ico', 'version.txt') { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, "$obj\$f", $f) }
+  } finally { $zip.Dispose() }
+}
 
 # ---- the lens shader, with the compiler that ships with Windows ----
 Add-Type -Name D3D -Namespace FL -MemberDefinition '[DllImport("d3dcompiler_47.dll")] static extern int D3DCompile(byte[] src, IntPtr n, string name, IntPtr def, IntPtr inc, string entry, string target, uint f1, uint f2, out IntPtr code, out IntPtr err);
@@ -81,13 +88,22 @@ $pics = 'cover.png', 'home-en.png', 'home-zh.png', 'island-dark.jpg', 'island-da
 $fonts = @(foreach ($n in 'serif', 'slab') { foreach ($w in 3..8) { "$n-${w}00.ttf" } })
 $fonts += 'signs.ttf'
 $tour = @($pics | % { "/resource:$PSScriptRoot\tour\$_,$_" }) + @($fonts | % { "/resource:$repo\rust\fonts\$_,font-$_" })
-$out = & "$fw\csc.exe" /nologo /target:winexe /optimize "/out:$dist\PlayIsland.exe" "/win32icon:$obj\icon.ico" `
-  "/resource:$zipPath,app.zip" "/resource:$obj\version.txt,version.txt" `
-  "/resource:$PSScriptRoot\Settings.xaml,Settings.xaml" "/resource:$PSScriptRoot\Tour.xaml,Tour.xaml" $tour "/resource:$obj\icon.png,icon.png" "/resource:$obj\lens.ps,lens.ps" "/win32manifest:$PSScriptRoot\app.manifest" "/lib:$fw\WPF" `
+$cscOut = if ($Store) { "$dist\store\PlayIsland.exe" } else { "$dist\PlayIsland.exe" }
+if ($Store) { New-Item -ItemType Directory -Force "$dist\store" | Out-Null }
+$res = @("/resource:$obj\version.txt,version.txt", "/resource:$PSScriptRoot\Settings.xaml,Settings.xaml", "/resource:$PSScriptRoot\Tour.xaml,Tour.xaml") + $tour + @("/resource:$obj\icon.png,icon.png", "/resource:$obj\lens.ps,lens.ps")
+if (-not $Store) { $res = @("/resource:$zipPath,app.zip") + $res }
+$defs = @(); if ($Store) { $defs = @('/define:STORE') }
+$out = & "$fw\csc.exe" /nologo /target:winexe /optimize "/out:$cscOut" "/win32icon:$obj\icon.ico" @defs @res "/win32manifest:$PSScriptRoot\app.manifest" "/lib:$fw\WPF" `
   /r:System.Windows.Forms.dll /r:System.IO.Compression.dll /r:System.Web.Extensions.dll /r:System.Security.dll `
   /r:PresentationFramework.dll /r:PresentationCore.dll /r:WindowsBase.dll /r:System.Xaml.dll /r:System.Xml.dll `
-  "$PSScriptRoot\PlayIsland.cs" "$PSScriptRoot\Shell.cs" "$PSScriptRoot\Older.cs" "$PSScriptRoot\Settings.cs" "$PSScriptRoot\Liquid.cs" "$PSScriptRoot\Tour.cs" "$PSScriptRoot\Lang.cs" "$PSScriptRoot\Hello.cs" "$PSScriptRoot\Home.cs" "$PSScriptRoot\Walls.cs" "$PSScriptRoot\Preview.cs" "$PSScriptRoot\Clock.cs" "$PSScriptRoot\Edit.cs" "$PSScriptRoot\News.cs" "$obj\Version.cs"
+  "$PSScriptRoot\PlayIsland.cs" "$PSScriptRoot\Shell.cs" "$PSScriptRoot\Older.cs" "$PSScriptRoot\CoreOwn.cs" "$PSScriptRoot\Settings.cs" "$PSScriptRoot\Liquid.cs" "$PSScriptRoot\Tour.cs" "$PSScriptRoot\Lang.cs" "$PSScriptRoot\Hello.cs" "$PSScriptRoot\Home.cs" "$PSScriptRoot\Walls.cs" "$PSScriptRoot\Preview.cs" "$PSScriptRoot\Clock.cs" "$PSScriptRoot\Edit.cs" "$PSScriptRoot\News.cs" "$obj\Version.cs"
 if ($LASTEXITCODE) { throw "csc failed:`n$out" }
-$exe = Get-Item "$dist\PlayIsland.exe"
-Copy-Item $exe.FullName (Join-Path $repo 'PlayIsland.exe') -Force   # dev copy in the source folder (gitignored)
-"Built $($exe.FullName) ($([math]::Round($exe.Length / 1MB, 1)) MB), version $Version+$stamp"
+$exe = Get-Item $cscOut
+if ($Store) {
+  $stage = "$dist\store"
+  Copy-Item "$repo\rust\target\release\playisland.exe" "$stage\PlayIslandCore.exe" -Force
+  Copy-Item "$obj\face\FaceHelper.exe", "$obj\face\FaceCam.dll" $stage -Force
+  foreach ($f in $files) { $to = Join-Path $stage $f; New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null; Copy-Item (Join-Path $repo $f) $to -Force }
+  foreach ($f in 'icon.png', 'icon.ico', 'version.txt') { Copy-Item "$obj\$f" $stage -Force }
+} else { Copy-Item $exe.FullName (Join-Path $repo 'PlayIsland.exe') -Force }   # dev copy in the source folder (gitignored)
+"Built $($exe.FullName) ($([math]::Round($exe.Length / 1MB, 1)) MB), version $Version+$stamp$(if ($Store) { ' (Store)' })"

@@ -95,7 +95,7 @@ pub fn block(s: &str) -> String {
     v.iter().map(|l| l.chars().skip(n).collect::<String>()).collect::<Vec<_>>().join("\n")
 }
 /// on its own thread: a program may take long to hand over what it copied. `exe`: the file of that program
-pub fn fetch(exe: String) { small_thread("clipboard", || if let Some(w) = read() { let ours = std::env::current_exe().map_or(false, |p| p.to_string_lossy().eq_ignore_ascii_case(&exe)); let (exe, name) = if ours { (data_dir().join("PlayIsland.exe").to_string_lossy().to_string(), "PlayIsland".into()) } else { let n = if exe.is_empty() { exe.clone() } else { crate::needs::program(&exe) }; (exe, n) }; send(Ev::Clip(w, exe, name)); }); }
+pub fn fetch(exe: String) { small_thread("clipboard", || if let Some(w) = read() { let ours = std::env::current_exe().map_or(false, |p| p.to_string_lossy().eq_ignore_ascii_case(&exe)); let (exe, name) = if ours { (crate::util::shipped("PlayIsland.exe").to_string_lossy().to_string(), "PlayIsland".into()) } else { let n = if exe.is_empty() { exe.clone() } else { crate::needs::program(&exe) }; (exe, n) }; send(Ev::Clip(w, exe, name)); }); }
 /// which copy this is; Windows counts them
 pub fn number() -> u32 { unsafe { GetClipboardSequenceNumber() } }
 /// reads what was just copied for one of the tools, not for the history. `f` also gets the number of that copy

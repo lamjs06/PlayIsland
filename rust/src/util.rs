@@ -17,6 +17,15 @@ pub fn data_dir() -> PathBuf {
         if d.join("style.json").exists() { d } else { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join("PlayIsland") }
     }).clone()
 }
+/// folder of this program: the GitHub install keeps programs and data together; the Store package keeps programs here and data in LocalAppData
+pub fn app_dir() -> PathBuf {
+    static D: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    D.get_or_init(|| std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())).unwrap_or_default()).clone()
+}
+/// a file that ships with the app: next to the program, or in the data folder of an older install
+pub fn shipped(name: &str) -> PathBuf {
+    let a = app_dir().join(name); if a.exists() { a } else { data_dir().join(name) }
+}
 /// agent state lives in the user folder: apps like Claude get a private copy of AppData, and their hooks would write into that
 pub fn agents_dir() -> PathBuf { PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default()).join(".playisland").join("agents") }
 /// one line in the log, with the feature it is about: "[buds] mode 1". The same line comes at most 3 times in 10 minutes, so a part that fails again and again cannot fill it
