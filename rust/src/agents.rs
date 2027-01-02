@@ -15,15 +15,20 @@ fn written(c: &str) -> Option<String> {
 }
 /// new state after one hook event; None = nothing to show for this tool
 pub fn apply(old: &Value, d: &Value, now: f64) -> Option<Value> {
-    let mut s = if old.is_object() { old.clone() } else { json!({}) }; let ev = d["hook_event_name"].as_str().unwrap_or(""); let tool = d["tool_name"].as_str().unwrap_or("");
-    let tool = match tool { "bash" => "Bash", "powershell" => "PowerShell", "view" => "Read", "edit" => "Edit", "create" => "Write", "glob" => "Glob", "grep" => "Grep", "web_fetch" => "WebFetch", "task" => "Agent", t => t };
-    let i = &d["tool_input"]; let f = ["file_path", "notebook_path", "path"].iter().find_map(|k| i[k].as_str()).map(base).unwrap_or_default(); let edit = matches!(tool, "Edit" | "MultiEdit" | "NotebookEdit" | "Write");
+    let mut s = if old.is_object() { old.clone() } else { json!({}) }; let ev = d["hook_event_name"].as_str().or_else(|| d["hookEventName"].as_str()).unwrap_or(""); let tool = d["tool_name"].as_str().or_else(|| d["toolCall"]["name"].as_str()).unwrap_or("");
+    let tool = match tool { "bash" => "Bash", "powershell" | "run_command" => "PowerShell", "view" | "read_file" | "view_file" | "view_file_outline" | "view_code_item" => "Read", "edit" | "edit_file" | "replace_file_content" | "multi_replace_file_content" => "Edit", "create" | "write_file" | "write_to_file" => "Write", "glob" | "find_by_name" | "list_dir" => "Glob", "grep" | "grep_search" => "Grep", "web_fetch" | "search_web" | "read_url_content" => "WebFetch", "task" | "invoke_subagent" => "Agent", "ask_question" => "AskUserQuestion", t => t };
+    let i = if d["tool_input"].is_object() { &d["tool_input"] } else { &d["toolCall"]["args"] }; let f = ["file_path", "notebook_path", "path", "Path", "TargetFile", "AbsolutePath"].iter().find_map(|k| i[k].as_str()).map(base).unwrap_or_default(); let edit = matches!(tool, "Edit" | "MultiEdit" | "NotebookEdit" | "Write");
     let work = |s: &mut Value, w: &str| s["work"] = json!(w);
     if tool == "mcp__ccd_turn__wrap_up" { if ev == "PreToolUse" && !i["ask"].is_null() { work(&mut s, "input"); s["at"] = json!(now); return Some(s); } return None; }
     let finish = |s: &mut Value| if let Some(a) = s["steps"].as_array_mut() { for x in a { x[1] = json!(true); } };
+    let sid = if d["session_id"].is_null() { &d["conversationId"] } else { &d["session_id"] };
     match ev {
         // the file it changed last stays, as long as it is the same session
-        "UserPromptSubmit" => { let id = d["session_id"].clone(); let f = if s["session"] == id { s["file"].clone() } else { Value::Null }; s = json!({ "work": "working", "since": now, "steps": [], "session": id }); if !f.is_null() { s["file"] = f; } }
+        "UserPromptSubmit" => { let id = sid.clone(); let f = if s["session"] == id { s["file"].clone() } else { Value::Null }; s = json!({ "work": "working", "since": now, "steps": [], "session": id }); if !f.is_null() { s["file"] = f; } }
+        "PreInvocation" => {
+            if d["invocationNum"].as_u64() == Some(0) { let id = sid.clone(); let f = if s["session"] == id { s["file"].clone() } else { Value::Null }; s = json!({ "work": "working", "since": now, "steps": [], "session": id }); if !f.is_null() { s["file"] = f; } }
+            else { if s["since"].is_null() { s["since"] = json!(now); } work(&mut s, "working"); }
+        }
         "Notification" => { if d["notification_type"].as_str().map_or(true, |t| t == "permission_prompt") { work(&mut s, "approval") } else { return None } }
         "PermissionRequest" => if tool == "AskUserQuestion" { return None } else { if s["since"].is_null() { s["since"] = json!(now); } work(&mut s, "approval") },
         "Stop" | "SessionEnd" => { if s["work"] == "input" && ev == "Stop" { return None; } work(&mut s, "done"); finish(&mut s); s["saving"] = json!(false); }
@@ -32,14 +37,14 @@ pub fn apply(old: &Value, d: &Value, now: f64) -> Option<Value> {
             work(&mut s, if pre && tool == "AskUserQuestion" { "input" } else { "working" });
             if edit { s["saving"] = json!(pre); }
             if ev == "PostToolUse" && edit && !f.is_empty() {
-                let (mut a, mut r) = (lines(&i["content"]) + lines(&i["new_string"]) + lines(&i["new_source"]), lines(&i["old_string"])); for e in i["edits"].as_array().into_iter().flatten() { a += lines(&e["new_string"]); r += lines(&e["old_string"]); }
+                let (mut a, mut r) = (lines(&i["content"]) + lines(&i["Content"]) + lines(&i["new_string"]) + lines(&i["Replacement"]) + lines(&i["new_source"]), lines(&i["old_string"]) + lines(&i["Target"])); for e in i["edits"].as_array().into_iter().flatten().chain(i["Edits"].as_array().into_iter().flatten()) { a += lines(&e["new_string"]) + lines(&e["Replacement"]); r += lines(&e["old_string"]) + lines(&e["Target"]); }
                 let same = s["file"][0] == json!(f); let g = |n: usize| if same { s["file"][n].as_u64().unwrap_or(0) as u32 } else { 0 }; s["file"] = json!([f, g(1) + a, g(2) + r]);
             }
             // a command can write a file too; how many lines is not known then
-            if ev == "PostToolUse" && matches!(tool, "Bash" | "PowerShell") { if let Some(f) = i["command"].as_str().and_then(written) { if s["file"][0] != json!(f) { s["file"] = json!([f, 0, 0]); } } }
+            if ev == "PostToolUse" && matches!(tool, "Bash" | "PowerShell") { if let Some(f) = i["command"].as_str().or_else(|| i["CommandLine"].as_str()).and_then(written) { if s["file"][0] != json!(f) { s["file"] = json!([f, 0, 0]); } } }
             if !pre { finish(&mut s); }
             else {
-                let t = match tool { "Bash" | "PowerShell" | "Agent" => i["description"].as_str().unwrap_or("Run a command").to_string(), "Edit" | "MultiEdit" | "NotebookEdit" => format!("Edit {f}"), "Write" => format!("Write {f}"), "Read" => format!("Read {f}"), "Glob" => "Find files".into(), "Grep" => "Search the code".into(), "WebSearch" | "WebFetch" => "Search the web".into(), _ => String::new() };
+                let t = match tool { "Bash" | "PowerShell" | "Agent" => i["description"].as_str().or_else(|| i["toolSummary"].as_str()).or_else(|| i["Role"].as_str()).unwrap_or("Run a command").to_string(), "Edit" | "MultiEdit" | "NotebookEdit" => format!("Edit {f}"), "Write" => format!("Write {f}"), "Read" => format!("Read {f}"), "Glob" => "Find files".into(), "Grep" => "Search the code".into(), "WebSearch" | "WebFetch" => "Search the web".into(), _ => String::new() };
                 if !t.is_empty() { finish(&mut s); let t: String = t.trim().chars().take(80).collect(); if !s["steps"].is_array() { s["steps"] = json!([]); } let a = s["steps"].as_array_mut().unwrap(); a.push(json!([t, false])); if a.len() > 6 { a.remove(0); } }
             }
         }
@@ -95,9 +100,10 @@ fn approve_entry(v: &mut Value, on: bool, exe: &str) -> bool {
     else { list.as_array_mut().unwrap().retain(|m| !ours(m)); if list.as_array().unwrap().is_empty() { v["hooks"].as_object_mut().unwrap().remove("PermissionRequest"); } } true
 }
 pub fn hook(name: &str, event: Option<String>) {
-    let mut b = String::new(); let _ = std::io::stdin().take(16 << 20).read_to_string(&mut b); let mut d = serde_json::from_str::<Value>(b.trim_start_matches('\u{feff}')).ok().filter(|v| v.is_object()).unwrap_or(json!({})); if let (true, Some(e)) = (d["hook_event_name"].is_null(), event) { d["hook_event_name"] = json!(e); }
+    let mut b = String::new(); let _ = std::io::stdin().take(16 << 20).read_to_string(&mut b); let mut d = serde_json::from_str::<Value>(b.trim_start_matches('\u{feff}')).ok().filter(|v| v.is_object()).unwrap_or(json!({})); if let (true, Some(e)) = (d["hook_event_name"].is_null() && d["hookEventName"].is_null(), event) { d["hook_event_name"] = json!(e); }
     let name: String = name.chars().filter(|c| c.is_ascii_alphanumeric()).collect(); let p = agents_dir().join(format!("{name}.json")); let _ = std::fs::create_dir_all(agents_dir());
     if let Some(mut s) = apply(&read_json(&p).unwrap_or_default(), &d, unix()) { if let Some(n) = d["transcript_path"].as_str().filter(|_| name == "claude").and_then(|t| tokens(std::path::Path::new(t))) { s["tokens"] = json!(n); } let t = p.with_extension(format!("{}.tmp", std::process::id())); if std::fs::write(&t, s.to_string()).is_ok() { let _ = std::fs::rename(t, &p); } }
+    if name == "antigravity" { println!("{{}}"); return; }
     if name != "claude" || d["hook_event_name"] != "PermissionRequest" { return; } let Some(ok) = ask_lock(&d) else { return };
     let mut a = json!({ "behavior": if ok { "allow" } else { "deny" } }); if !ok { a["message"] = json!("Denied on the lock screen"); } println!("{}", json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": a } }));
     if let Some(mut s) = read_json(&p) { s["work"] = json!("working"); let _ = std::fs::write(&p, s.to_string()); }
@@ -197,5 +203,25 @@ mod tests {
         let start = json!({ "model": "x", "hooks": { "Stop": [{ "hooks": [{ "type": "command", "command": "mine" }] }], "PermissionRequest": [{ "hooks": [{ "type": "command", "command": "mine" }] }] } }); let mut v = start.clone();
         assert!(approve_entry(&mut v, true, "C:/x/PlayIslandCore.exe") && !approve_entry(&mut v, true, "C:/x/PlayIslandCore.exe")); assert_eq!(v["hooks"]["PermissionRequest"][1]["hooks"][0]["command"], "\"C:/x/PlayIslandCore.exe\" --hook claude"); assert!(approve_entry(&mut v, false, "")); assert_eq!(v, start);
         let mut e = json!({}); assert!(approve_entry(&mut e, true, "C:/x/PlayIslandCore.exe")); assert!(approve_entry(&mut e, false, "")); assert_eq!(e, json!({ "hooks": {} }));
+    }
+    #[test] fn antigravity_hook_sequence() {
+        let e = |s: &Value, d: Value| apply(s, &d, 5.0).unwrap_or(s.clone());
+        let mut s = e(&Value::Null, json!({"hookEventName": "PreInvocation", "conversationId": "c1", "invocationNum": 0}));
+        assert_eq!((&s["work"], &s["since"]), (&json!("working"), &json!(5.0)));
+        s = e(&s, json!({"hookEventName": "PreToolUse", "conversationId": "c1", "toolCall": {"name": "read_file", "args": {"Path": "C:\\a\\Notes.md"}}}));
+        assert_eq!(s["steps"], json!([["Read Notes.md", false]]));
+        s = e(&s, json!({"hookEventName": "PreToolUse", "conversationId": "c1", "toolCall": {"name": "edit_file", "args": {"Path": "a/b.rs"}}}));
+        assert_eq!((&s["saving"], &s["steps"][0][1]), (&json!(true), &json!(true)));
+        s = e(&s, json!({"hookEventName": "PostToolUse", "conversationId": "c1", "toolCall": {"name": "edit_file", "args": {"Path": "a/b.rs", "Target": "x", "Replacement": "x\ny\nz"}}}));
+        assert_eq!((&s["file"], &s["saving"]), (&json!(["b.rs", 3, 1]), &json!(false)));
+        // follow-up invocation keeps steps and file in the same conversation
+        s = e(&s, json!({"hookEventName": "PreInvocation", "conversationId": "c1", "invocationNum": 1}));
+        assert_eq!((&s["work"], &s["file"], s["steps"].as_array().unwrap().len()), (&json!("working"), &json!(["b.rs", 3, 1]), 2));
+        s = e(&s, json!({"hookEventName": "PreToolUse", "conversationId": "c1", "toolCall": {"name": "ask_question", "args": {}}}));
+        assert_eq!(s["work"], "input");
+        s = e(&s, json!({"hookEventName": "PostToolUse", "conversationId": "c1", "toolCall": {"name": "ask_question", "args": {}}}));
+        assert_eq!(s["work"], "working");
+        s = e(&s, json!({"hookEventName": "Stop", "conversationId": "c1", "fullyIdle": true}));
+        assert_eq!((&s["work"], &s["saving"]), (&json!("done"), &json!(false)));
     }
 }

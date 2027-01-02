@@ -23,7 +23,7 @@ impl Ui<'_, '_> {
     pub(crate) fn agent(&mut self, q: R) {
         let (u, m, p) = (self.u, self.m, self.p); let Some(a) = m.agent() else { return }; let (cy, x1) = (q.cy(), q.x + q.w - self.end(q)); let turn = if a.work == Work::Working { m.now / 6.0 } else { 0.0 };
         logo(p, &a.id, self.lead_x(q), cy, 0.56 * u, 1.0, turn); let wait = |s: &str, c: C| { self.label(s, x1, cy, 0.42, c.a(swing(m.now * 1000.0, 1.0, 0.55, 650.0) as f32)); };
-        match a.work { Work::Approval => wait(tr("Approve"), AMBER), Work::Input => wait(tr("Answer"), C::rgb(0x0A84FF)), _ => { self.label(&a.tokens.map_or_else(|| mmss(m.now - a.since), short_count), x1, cy, 0.42, if a.id == "claude" { CLAY } else { AMBER }); } }
+        match a.work { Work::Approval => wait(tr("Approve"), AMBER), Work::Input => wait(tr("Answer"), C::rgb(0x0A84FF)), _ => { self.label(&a.tokens.map_or_else(|| mmss(m.now - a.since), short_count), x1, cy, 0.42, crate::balls::agent_color(&a.id)); } }
     }
     pub(crate) fn agent_done(&self, q: R, id: &str) { logo(self.p, id, self.lead_x(q), q.cy(), 0.56 * self.u, 1.0, 0.0); self.label(tr("Done"), q.x + q.w - self.end(q), q.cy(), 0.42, WHITE); }
     pub(crate) fn rec(&self, q: R) {

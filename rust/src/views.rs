@@ -366,13 +366,15 @@ impl Ui<'_, '_> {
         p.icon(0xE9D5, x + (0.22 + CORNER) * u, y0, 0.42 * u, GREY); self.t(&m.agent().map_or(tr("Progress").into(), |a| a.facts(m)), x + (0.62 + CORNER) * u, y0, q.w - 4.2 * u, 0.4, 500, Al::L, GREY);
         self.button(q.x + q.w - e - 1.7 * u, y0, 0.5 * TALL * u, Act::OpenAgent, 0xE8A7, C::rgb(0x12381F), GREEN); self.button(q.x + q.w - e - 0.5 * u, y0, 0.5 * TALL * u, Act::Close, 0xE711, GREYS.0, WHITE);
         let Some(a) = m.agent() else { self.t(tr("No agent is working"), q.x, q.cy(), q.w, 0.45, 500, Al::M, GREY); return };
-        let y = q.y + 1.95 * u; mascot(p, x, y - 0.42 * u, 0.8 * u, CLAY); self.t(&a.name, x + 1.1 * u, y, 4.0 * u, 0.55, 700, Al::L, WHITE);
-        let nx = x + 1.3 * u + p.g.text_w(&a.name, Fam::Text, 0.55 * u, 700); let (s, c) = match a.work { Work::Working => (tr("Working on your task"), CLAY), Work::Approval => (tr("Needs your approval"), ORANGE), Work::Input => (tr("Waiting for your answer"), ORANGE), Work::Done => (tr("Finished"), GREEN) };
+        let y = q.y + 1.95 * u; let ac = crate::balls::agent_color(&a.id); let turn = if a.work == Work::Working { m.now / 6.0 } else { 0.0 };
+        if a.id.starts_with("claude") { mascot(p, x, y - 0.42 * u, 0.8 * u, CLAY); } else { crate::balls::logo(p, &a.id, x + 0.4 * u, y, 0.72 * u, 1.0, turn); }
+        self.t(&a.name, x + 1.1 * u, y, 4.0 * u, 0.55, 700, Al::L, WHITE);
+        let nx = x + 1.3 * u + p.g.text_w(&a.name, Fam::Text, 0.55 * u, 700); let (s, c) = match a.work { Work::Working => (tr("Working on your task"), ac), Work::Approval => (tr("Needs your approval"), ORANGE), Work::Input => (tr("Waiting for your answer"), ORANGE), Work::Done => (tr("Finished"), GREEN) };
         p.dot(nx + 0.1 * u, y, 0.1 * u, c); self.t(s, nx + 0.36 * u, y, q.x + q.w - nx - 0.6 * u, 0.42, 600, Al::L, c);
         let w = q.w - 2.0 * e - 0.66 * u; let n = a.steps.len().saturating_sub(3);
         for (i, (s, done)) in a.steps[n..].iter().enumerate() {
             let y = q.y + (2.86 + 0.74 * i as f32) * u; let k = x + 0.25 * u;
-            if *done { p.path(&[(k - 0.16 * u, y), (k - 0.04 * u, y + 0.13 * u), (k + 0.18 * u, y - 0.15 * u)], false, Some(0.075 * u), CLAY) } else { p.path(&[(k - 0.12 * u, y - 0.16 * u), (k + 0.18 * u, y), (k - 0.12 * u, y + 0.16 * u)], true, None, CLAY) }
+            if *done { p.path(&[(k - 0.16 * u, y), (k - 0.04 * u, y + 0.13 * u), (k + 0.18 * u, y - 0.15 * u)], false, Some(0.075 * u), ac) } else { p.path(&[(k - 0.12 * u, y - 0.16 * u), (k + 0.18 * u, y), (k - 0.12 * u, y + 0.16 * u)], true, None, ac) }
             self.t(&lang::step(s), x + 0.66 * u, y, w, 0.42, 500, Al::L, WHITE);
         }
     }

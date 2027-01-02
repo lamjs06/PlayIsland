@@ -145,9 +145,18 @@ pub fn monster(p: &Pen, x: f32, y: f32, s: f32, c: C, turn: f64) {
     for (a, b, w, h) in BODY { p.rr(r(x + a * k, y + b * k, w * k, h * k), 0.0, c); }
     for (i, a) in [3.0, 5.0, 8.0, 10.0].into_iter().enumerate() { let h = if step.map_or(false, |n| i % 2 == n) { 1.0 } else { 2.0 }; p.rr(r(x + a * k, y + 7.8 * k, k, (h + 0.2) * k), 0.0, c); }
 }
+pub const AGY: C = C::rgb(0x4C8DF6);
+pub fn agent_color(id: &str) -> C { match id { "claude" => CLAY, "antigravity" => AGY, "copilot" => C::rgb(0xA371F7), _ => C::rgb(0xFF9F0A) } }
+/// the rising chevron of Antigravity, `s` wide; while it works it floats gently up and down
+fn antigravity_mark(p: &Pen, x: f32, y: f32, s: f32, c: C, turn: f64) {
+    let k = s * 0.52; let dy = if turn != 0.0 { -0.14 * k * (turn * std::f64::consts::TAU * 2.0).sin() as f32 } else { 0.0 };
+    let pts = [(0.0, -0.92), (0.86, 0.82), (0.44, 0.82), (0.0, -0.08), (-0.44, 0.82), (-0.86, 0.82)].map(|(a, b)| (x + a * k, y + dy + b * k));
+    p.path(&pts, true, None, c);
+}
 pub fn logo(p: &Pen, id: &str, x: f32, y: f32, s: f32, a: f32, turn: f64) {
     if id.starts_with("claude") { return monster(p, x, y, s * 1.2, CLAY.a(a), turn); }
-    let (g, c) = match id { "gemini" => ("\u{2726}", 0x8AB4F8), "antigravity" => ("\u{25B2}", 0x4C8DF6), "copilot" => ("\u{25C9}", 0xA371F7), _ => ("\u{25CF}", 0xEBEBF5) }; p.text(g, r(x - s, y - s, s * 2.0, s * 2.0), Fam::Text, s * 0.85, 400, Al::M, C::rgb(c).a(a));
+    if id == "antigravity" { return antigravity_mark(p, x, y, s * 1.15, AGY.a(a), turn); }
+    let (g, c) = match id { "gemini" => ("\u{2726}", 0x8AB4F8), "copilot" => ("\u{25C9}", 0xA371F7), _ => ("\u{25CF}", 0xEBEBF5) }; p.text(g, r(x - s, y - s, s * 2.0, s * 2.0), Fam::Text, s * 0.85, 400, Al::M, C::rgb(c).a(a));
 }
 #[cfg(test)]
 mod tests {
