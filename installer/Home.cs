@@ -286,7 +286,7 @@ partial class SettingsUi
             if (m[0] != "Claude") { string k = "aiModel-" + m[0]; var model = new TextBox { Text = S(k) == "" ? m[5] : S(k), Width = 230 }; AutomationProperties.SetName(model, "Model"); model.LostFocus += delegate { string t = model.Text.Trim(); if (t == "" || t == m[5]) style.Remove(k); else style[k] = t; Save(); if (t == "") model.Text = m[5]; }; AddRow(d, "Model", null, model); }
             AddRow(d, "Try it", "Asks one short question", Btn("Try", () =>
             {
-                string exe = Sys.P("PlayIslandCore.exe"); if (!System.IO.File.Exists(exe)) { Say("Install PlayIsland first"); return; } Say("Asking...");
+                string exe = Sys.App("PlayIslandCore.exe"); if (!System.IO.File.Exists(exe)) { Say("Install PlayIsland first"); return; } Say("Asking...");
                 System.Threading.Tasks.Task.Run(() =>
                 {
                     string a; try { using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, "--ask \"What is 2 plus 3? Say only the number.\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, StandardOutputEncoding = System.Text.Encoding.UTF8 })) { a = p.StandardOutput.ReadToEnd().Trim(); } } catch (Exception e) { a = "no " + e.Message; }

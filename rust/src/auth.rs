@@ -47,14 +47,14 @@ fn pick(want: &str, have: &[String], old: &str) -> String { if want.is_empty() |
 /// Face ID: the tested C# engine in its own small process, alive only while it looks
 pub struct Face(Option<std::process::Child>);
 impl Face {
-    pub fn enrolled() -> bool { data_dir().join("face.dat").exists() && data_dir().join("FaceHelper.exe").exists() }
+    pub fn enrolled() -> bool { data_dir().join("face.dat").exists() && crate::util::shipped("FaceHelper.exe").exists() }
     pub fn start(camera: &str) -> Option<Face> {
-        let mut c = hidden(std::process::Command::new(data_dir().join("FaceHelper.exe")).arg(data_dir()).arg(camera)).stdout(std::process::Stdio::piped()).stdin(std::process::Stdio::piped()).spawn().ok()?;
+        let mut c = hidden(std::process::Command::new(crate::util::shipped("FaceHelper.exe")).arg(data_dir()).arg(camera)).stdout(std::process::Stdio::piped()).stdin(std::process::Stdio::piped()).spawn().ok()?;
         let o = c.stdout.take()?; small_thread("face", move || { use std::io::BufRead; for l in std::io::BufReader::new(o).lines().map_while(|l| l.ok()) { if let Some(s) = l.strip_prefix("state ").and_then(|s| s.trim().parse().ok()) { send(Ev::Face(s)); } else { log(&format!("face: {l}")); } } }); Some(Face(Some(c)))
     }
     /// setup: the helper sends the camera picture and how far it is, as records of one size
     pub fn enroll(camera: &str) -> Option<Face> {
-        let mut c = hidden(std::process::Command::new(data_dir().join("FaceHelper.exe")).arg(data_dir()).arg(camera).arg("enroll")).stdout(std::process::Stdio::piped()).stdin(std::process::Stdio::piped()).spawn().ok()?;
+        let mut c = hidden(std::process::Command::new(crate::util::shipped("FaceHelper.exe")).arg(data_dir()).arg(camera).arg("enroll")).stdout(std::process::Stdio::piped()).stdin(std::process::Stdio::piped()).spawn().ok()?;
         let mut o = c.stdout.take()?; small_thread("enroll", move || { use std::io::Read; let mut b = vec![0u8; 4 + SIDE * SIDE * 4]; while o.read_exact(&mut b).is_ok() { send(Ev::Enroll(b[0], b[1], b[2] != 0, b[4..].to_vec())); if matches!(b[0], 5 | 9) { return; } } send(Ev::Enroll(9, 0, false, vec![])); }); Some(Face(Some(c)))
     }
 }

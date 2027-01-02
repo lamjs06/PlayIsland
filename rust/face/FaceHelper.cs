@@ -10,7 +10,10 @@ static class FaceHelper {
   }
   [STAThread] static int Main(string[] a) {
     if (a.Length < 2) return 1;
-    FaceCam.DataFile = Path.Combine(a[0], "face.dat"); FaceCam.ModelDir = Path.Combine(a[0], "models"); FaceCam.Device = a[1]; FaceCam.Ffmpeg = Ffmpeg();
+    FaceCam.DataFile = Path.Combine(a[0], "face.dat");
+    // GitHub install: models sit next to face.dat. Store package: models sit next to this program, data stays in the user folder
+    string beside = Path.Combine(a[0], "models"), next = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "models");
+    FaceCam.ModelDir = Directory.Exists(beside) ? beside : next; FaceCam.Device = a[1]; FaceCam.Ffmpeg = Ffmpeg();
     if (a.Length > 2 && a[2] == "enroll") return Enroll();
     if (a.Length > 2 && a[2] == "setup") { Application.EnableVisualStyles(); Application.Run(new Setup()); return 0; }
     if (!FaceCam.Enrolled) { Console.WriteLine("state 9"); return 2; }

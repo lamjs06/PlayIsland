@@ -29,7 +29,17 @@ using Ellipse = System.Windows.Shapes.Ellipse;
 static class Sys
 {
     public static string Root;
+    public static string Bin;   // programs: same as Root for the GitHub install; the MSIX package folder in Store mode
     public static string P(string name) { return IOPath.Combine(Root, name); }
+    public static string App(string name) { return IOPath.Combine(string.IsNullOrEmpty(Bin) ? Root : Bin, name); }
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern int GetCurrentPackageFullName(ref int length, System.Text.StringBuilder name);
+    public static bool Packaged()
+    {
+        int n = 0; int hr = GetCurrentPackageFullName(ref n, null);
+        return hr != 15700;   // APPMODEL_ERROR_NO_PACKAGE
+    }
+    public static bool Store { get { return Packaged(); } }
     // the old file stays until the new one is complete: a power cut or a reader never meets half of it
     public static void WriteWhole(string file, string text)
     {
@@ -192,7 +202,7 @@ static class Sys
     public static void WacNotch(bool show) { var h = FindWindow("ShellIlha", null); if (h != IntPtr.Zero) ShowWindow(h, show ? 8 : 0); }
     public static void StartLock()
     {
-        string exe = P("PlayIslandCore.exe"); if (!File.Exists(exe)) { Log("starting the island", new FileNotFoundException(exe)); return; }
+        string exe = App("PlayIslandCore.exe"); if (!File.Exists(exe)) { Log("starting the island", new FileNotFoundException(exe)); return; }
         // Windows blocks drops from normal apps onto an admin app: with admin rights, let Explorer start it without them
         if (IsAdmin()) Process.Start("explorer.exe", "\"" + exe + "\""); else Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = Root, UseShellExecute = false });
     }
@@ -285,7 +295,7 @@ static class Sys
     public static void SetStartup(bool on)
     {
         // the installed island itself, also while an update runs from the temp folder
-        string exe = IOPath.Combine(InstallDir, "PlayIslandCore.exe");
+        string exe = App("PlayIslandCore.exe"); if (!File.Exists(exe)) exe = IOPath.Combine(InstallDir, "PlayIslandCore.exe");
         if (on && AddTask(exe)) { try { File.Delete(StartLnk); } catch (Exception e) { Log("removing the Startup shortcut", e); } return; }
         if (on)
         {
@@ -304,14 +314,45 @@ static class Sys
         if (File.Exists(StartLnk)) SetStartup(true);
     }
     const string PolKey = @"Software\Microsoft\Windows\CurrentVersion\Policies\System";
+    // packaged apps see a private copy of HKCU. Windows itself reads the real key, so Win + L follows that one
+    public static bool WinLReal()
+    {
+        try
+        {
+            var psi = new ProcessStartInfo("reg.exe", "query \"HKCU\\" + PolKey + "\" /v DisableLockWorkstation");
+            psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.RedirectStandardOutput = true; psi.RedirectStandardError = true;
+            using (var p = Process.Start(psi))
+            {
+                string o = p.StandardOutput.ReadToEnd(); p.WaitForExit();
+                return p.ExitCode == 0 && (o.IndexOf("0x1", StringComparison.OrdinalIgnoreCase) >= 0 || o.TrimEnd().EndsWith("1"));
+            }
+        }
+        catch (Exception e) { Log("reading the real Win + L setting", e); return false; }
+    }
     public static bool WinL()
     {
+        if (Packaged()) return WinLReal();
         using (var k = Registry.CurrentUser.OpenSubKey(PolKey)) { return k != null && Convert.ToInt32(k.GetValue("DisableLockWorkstation", 0)) == 1; }
     }
     public static void SetWinL(bool on)
     {
         try { using (var k = Registry.CurrentUser.CreateSubKey(PolKey)) k.SetValue("DisableLockWorkstation", on ? 1 : 0, RegistryValueKind.DWord); }
         catch { Run("reg.exe", "add \"HKCU\\" + PolKey + "\" /v DisableLockWorkstation /t REG_DWORD /d " + (on ? 1 : 0) + " /f", true); }   // policy key can need admin
+        // a packaged write can stay inside the package: then the real key is unchanged and the person has to set it once
+        if (Packaged() && WinLReal() != on) GuideWinL(on);
+    }
+    public static string WinLCommand(bool on)
+    {
+        return "reg add \"HKCU\\" + PolKey + "\" /v DisableLockWorkstation /t REG_DWORD /d " + (on ? 1 : 0) + " /f";
+    }
+    public static void GuideWinL(bool on)
+    {
+        string cmd = WinLCommand(on);
+        try { System.Windows.Forms.Clipboard.SetText(cmd); } catch (Exception e) { Log("copying the Win + L command", e); }
+        string text = on
+            ? Lang.T("Windows keeps Win + L for its own lock screen. This Store copy cannot change that setting by itself.\n\nThe command is on the clipboard. Open Terminal or Command Prompt, paste it, press Enter, then restart PlayIsland.\n\nTo give Win + L back later, run the same command with 0 at the end.")
+            : Lang.T("Windows still has Win + L turned off for PlayIsland. The command to give it back is on the clipboard. Paste it in Terminal or Command Prompt and press Enter.");
+        System.Windows.MessageBox.Show(text, "PlayIsland", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
     }
 
     public static void Shortcut(string lnk, string target, string arguments, string workDir, string description = null)
@@ -324,8 +365,14 @@ static class Sys
         if (MessageBox.Show(Lang.T("Remove PlayIsland from this PC?\n\nThis stops it, turns Windows' own Win + L lock back on and deletes your PlayIsland password, Face ID data and pictures."),
                 Lang.T("Uninstall PlayIsland"), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return false;
         // the entry in Claude's settings would point at a missing program
-        if (File.Exists(P("PlayIslandCore.exe"))) Run(P("PlayIslandCore.exe"), "--approve off", false);
+        if (File.Exists(App("PlayIslandCore.exe"))) Run(App("PlayIslandCore.exe"), "--approve off", false);
         StopLock(); SetStartup(false); if (WinL()) SetWinL(false);
+        if (Packaged())
+        {
+            MessageBox.Show(Lang.T("To remove PlayIsland, open Windows Settings, Apps, Installed apps. If Win + L still opens PlayIsland after that, run this once:\n\n") + WinLCommand(false), "PlayIsland");
+            try { Process.Start("ms-settings:appsfeatures"); } catch (Exception e) { Log("opening Installed apps", e); }
+            return true;
+        }
         foreach (string l in new[] { IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "PlayIsland.lnk"),
                                      IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "PlayIsland.lnk") })
             try { File.Delete(l); } catch (Exception e) { Log("removing " + l, e); }
@@ -897,7 +944,15 @@ partial class SettingsUi
             bool on = sw.IsChecked == true; style["lockScreen"] = on; Save();
             if (!on && Sys.WinL()) { Sys.SetWinL(false); winlSw.IsChecked = false; }   // give Win + L back to the real lock screen
             Say("Lock screen: " + (on ? "PlayIsland" : "Windows / WacOS")); }));
-        AddRow(c, "Use Win + L for PlayIsland", "Turns off Windows' own lock so Win + L shows PlayIsland instead. Restart PlayIsland after changing.", winlSw = Switch(Sys.WinL(), sw => {
+        if (Sys.Packaged())
+        {
+            // Store: a packaged write often never reaches the real registry, so this is a button that checks and, if needed, guides
+            AddRow(c, "Use Win + L for PlayIsland", "Turns off Windows' own lock so Win + L shows PlayIsland instead. If Windows keeps its own lock, PlayIsland shows the one command to run once.", HStack(
+                Btn("Use Win + L for PlayIsland", () => { Sys.SetWinL(true); if (winlSw != null) winlSw.IsChecked = Sys.WinL(); Say(Sys.WinL() ? "Win + L: PlayIsland" : "Win + L: Windows lock"); }, "Accent"),
+                Btn("Give Win + L back", () => { Sys.SetWinL(false); if (winlSw != null) winlSw.IsChecked = Sys.WinL(); Say(Sys.WinL() ? "Win + L: PlayIsland" : "Win + L: Windows lock"); })));
+            winlSw = Switch(Sys.WinL(), sw => { }); winlSw.Visibility = Visibility.Collapsed;
+        }
+        else AddRow(c, "Use Win + L for PlayIsland", "Turns off Windows' own lock so Win + L shows PlayIsland instead. Restart PlayIsland after changing.", winlSw = Switch(Sys.WinL(), sw => {
             Sys.SetWinL(sw.IsChecked == true); sw.IsChecked = Sys.WinL(); Say("Win + L: " + (sw.IsChecked == true ? "PlayIsland" : "Windows lock")); }));
         AddRow(c, "Show PlayIsland at logon", "Locks right after Windows signs you in. With Windows auto sign-in this makes PlayIsland the only screen at restart, but it is cosmetic: Ctrl + Alt + Del still gets past it. Needs Start with Windows.", Switch(style.ContainsKey("logonLock") && style["logonLock"] is bool && (bool)style["logonLock"], sw => {
             bool on = sw.IsChecked == true; style["logonLock"] = on; Save();
@@ -1097,14 +1152,23 @@ partial class SettingsUi
         AddRow(c, "Start with Windows", null, bootSw = Switch(Sys.StartsWithWindows(), sw => {
             Sys.SetStartup(sw.IsChecked == true); sw.IsChecked = Sys.StartsWithWindows(); Say("Start with Windows: " + (sw.IsChecked == true ? "on" : "off")); }));
         c = Card(p, "Updates");
-        var row = AddRow(c, "PlayIsland " + version.Split('+')[0], "Checking for updates...", null, true);
-        updText = row.Hint; updText.Visibility = Visibility.Visible;
-        updBtn = Btn("Check again", () => CheckUpdate(), "Btn");
-        updBtn.Margin = new Thickness(16, 0, 0, 0); updBtn.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(updBtn, 1); row.Grid.Children.Add(updBtn);
-        AddRow(c, "Check for updates automatically", "Once a day, at GitHub. Nothing is downloaded before you press Update now.", Switch(On("updateCheck"), sw => { style["updateCheck"] = sw.IsChecked == true; Save(); Say("Check for updates automatically: " + (sw.IsChecked == true ? "on" : "off")); }));
-        updNotes = Tx("", 12, "Label"); updNotes.LineHeight = 17; updNotes.Margin = new Thickness(6, 16, 0, 0); p.Children.Add(updNotes);
-        var n = Note("Updating keeps your password, Face ID, pictures and settings."); n.Margin = new Thickness(6, 12, 0, 0); p.Children.Add(n);
-        navs["general"].Checked += delegate { if (updUrl == null) CheckUpdate(); };
+        if (Sys.Packaged())
+        {
+            AddRow(c, "PlayIsland " + version.Split('+')[0], "The Microsoft Store updates PlayIsland. There is no separate updater in this copy.", null, true);
+            updText = Tx("", 12, "Label"); updBtn = Btn("Check again", () => { }, "Btn"); updBtn.Visibility = Visibility.Collapsed;
+            updNotes = Tx("", 12, "Label");
+        }
+        else
+        {
+            var row = AddRow(c, "PlayIsland " + version.Split('+')[0], "Checking for updates...", null, true);
+            updText = row.Hint; updText.Visibility = Visibility.Visible;
+            updBtn = Btn("Check again", () => CheckUpdate(), "Btn");
+            updBtn.Margin = new Thickness(16, 0, 0, 0); updBtn.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(updBtn, 1); row.Grid.Children.Add(updBtn);
+            AddRow(c, "Check for updates automatically", "Once a day, at GitHub. Nothing is downloaded before you press Update now.", Switch(On("updateCheck"), sw => { style["updateCheck"] = sw.IsChecked == true; Save(); Say("Check for updates automatically: " + (sw.IsChecked == true ? "on" : "off")); }));
+            updNotes = Tx("", 12, "Label"); updNotes.LineHeight = 17; updNotes.Margin = new Thickness(6, 16, 0, 0); p.Children.Add(updNotes);
+            var n = Note("Updating keeps your password, Face ID, pictures and settings."); n.Margin = new Thickness(6, 12, 0, 0); p.Children.Add(n);
+            navs["general"].Checked += delegate { if (updUrl == null) CheckUpdate(); };
+        }
         c = Card(p, "About");
         AddRow(c, "PlayIsland folder", Sys.Root, Btn("Open", () => Process.Start("explorer.exe", Sys.Root)));
         AddRow(c, "Log", "What PlayIsland did, for troubleshooting.", Btn("Open log", () => { string log = new[] { "log-rust.txt", "log.txt" }.Select(f => Sys.P(f)).FirstOrDefault(File.Exists); if (log != null) Process.Start("notepad.exe", "\"" + log + "\""); else Say("No log yet"); }));
@@ -1112,7 +1176,7 @@ partial class SettingsUi
         AddRow(c, "Source code and updates", repo, Btn("GitHub", () => Process.Start(repo)));
         AddRow(c, "Built on WacOS", "The macOS-style desktop for Windows by renzyxreal.", Btn("WacOS", () => Process.Start("https://github.com/renzyxreal/WacOS")));
         c = Card(p, "Remove");
-        AddRow(c, "Uninstall PlayIsland", "Stops it and removes it from this PC.", Btn("Uninstall", () => { if (Sys.Uninstall()) win.Close(); }, "Danger"));
+        AddRow(c, "Uninstall PlayIsland", Sys.Packaged() ? "Opens Installed apps. Windows removes the Store copy. If Win + L still opens PlayIsland, give it back first." : "Stops it and removes it from this PC.", Btn("Uninstall", () => { if (Sys.Uninstall()) win.Close(); }, "Danger"));
     }
 
     // nothing is sent by itself: the person reads the text and pastes it

@@ -266,7 +266,7 @@ powershell -ExecutionPolicy Bypass -File .\installer\build.ps1
 .\dist\PlayIsland.exe
 ```
 
-The app is in `rust` (Direct2D for the island, wgpu for the glass), Settings and the installer are in `installer` (C#), and the face models are in `models`. Run the tests with `cargo test` in `rust`. `installer\release.ps1` makes the files of a release and checks that nothing private is inside. The old PowerShell version 1.8 (`lock.ps1`) gets no new features and is only here as the way back.
+The app is in `rust` (Direct2D for the island, wgpu for the glass), Settings and the installer are in `installer` (C#), and the face models are in `models`. Run the tests with `cargo test` in `rust`. `installer\release.ps1` makes the files of a release and checks that nothing private is inside. `installer\msix\build.ps1` makes a test MSIX for the Microsoft Store; see [docs/STORE.md](docs/STORE.md). The old PowerShell version 1.8 (`lock.ps1`) gets no new features and is only here as the way back.
 
 > [!WARNING]
 > Two old setup scripts of 1.8, `fix.ps1` and `autologon.ps1`, turn **off** the lock and the sign-in password of Windows itself. PlayIsland does not need them.

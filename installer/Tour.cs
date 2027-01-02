@@ -196,7 +196,8 @@ partial class SettingsUi
         Func<string, Action, Button> go = (text, act) => { var b = Btn(text, act); return b; };
         if (Sys.Off) { row("PlayIsland is switched off", go("Turn it on", () => EndTour("start"))); return; }
         row("Start with Windows", Switch(Sys.StartsWithWindows(), s => { bootSw.IsChecked = s.IsChecked; Sys.SetStartup(s.IsChecked == true); s.IsChecked = bootSw.IsChecked = Sys.StartsWithWindows(); }));
-        row("Use Win + L for this lock screen", Switch(Sys.WinL(), s => { Sys.SetWinL(s.IsChecked == true); s.IsChecked = winlSw.IsChecked = Sys.WinL(); }));
+        if (Sys.Packaged()) row("Use Win + L for this lock screen", Btn("Use Win + L for PlayIsland", () => { Sys.SetWinL(true); if (winlSw != null) winlSw.IsChecked = Sys.WinL(); }));
+        else row("Use Win + L for this lock screen", Switch(Sys.WinL(), s => { Sys.SetWinL(s.IsChecked == true); s.IsChecked = winlSw.IsChecked = Sys.WinL(); }));
         row("Password", go(Sys.HasPassword() ? "Change" : "Set", () => EndTour("password")));
         row("Face ID", go(FaceSaved() ? "Manage" : "Set up", () => EndTour("face")));
         row("City for the weather", go("Choose", () => EndTour("look")));

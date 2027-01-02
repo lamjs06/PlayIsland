@@ -27,10 +27,22 @@ static class Program
         {
             Environment.CurrentDirectory = Path.GetTempPath();   // an update starts in the folder of the old version, and a folder somebody stands in cannot go
             string arg = args.Length > 0 ? args[0].TrimStart('/', '-').ToLowerInvariant() : "";
-            if (arg == "home") { Sys.Root = Dir; Lang.Load(); SettingsUi.RunHome(); return 0; }   // the Home editor, opened by the island
+#if STORE
+            // Store / MSIX: programs stay in the package. Nothing is unpacked. Data still lives in %LOCALAPPDATA%\PlayIsland
+            string pkg = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+            Sys.Bin = pkg; Sys.Root = Dir; Directory.CreateDirectory(Dir); Lang.Load();
+            if (arg == "home") { SettingsUi.RunHome(); return 0; }
+            if (arg == "logon") { Process.Start(Path.Combine(pkg, "PlayIslandCore.exe"), "--logon"); return 0; }
+            if (arg == "uninstall") { Sys.Uninstall(); return 0; }
+            try { File.WriteAllText(Path.Combine(Dir, "version.txt"), ReadResText("version.txt")); } catch (Exception e) { Sys.Log("writing version.txt", e); }
+            if (!Sys.Off && !Sys.Running()) Sys.StartLock();
+            SettingsUi.Run(ReadResText("version.txt"), arg);
+            return 0;
+#else
+            if (arg == "home") { Sys.Root = Dir; Sys.Bin = Dir; Lang.Load(); SettingsUi.RunHome(); return 0; }   // the Home editor, opened by the island
             if (arg == "logon") { Process.Start(Path.Combine(Dir, "PlayIslandCore.exe"), "--logon"); return 0; }
             bool uninstall = arg == "uninstall", quiet = arg == "quiet";   // quiet: install/update only, no prompt, no window
-            Sys.Root = Dir; Lang.Load();
+            Sys.Root = Dir; Sys.Bin = Dir; Lang.Load();
             string self = Assembly.GetExecutingAssembly().Location;
             string ver = ReadResText("version.txt");
             string verFile = Path.Combine(Dir, "version.txt");
@@ -41,7 +53,7 @@ static class Program
             // dev / portable: an exe in the source folder uses that folder, no install
             if (!inDir && !quiet && File.Exists(Path.Combine(exeDir, @"rust\Cargo.toml")))
             {
-                Sys.Root = exeDir;
+                Sys.Root = exeDir; Sys.Bin = exeDir;
                 if (uninstall) Sys.Uninstall(); else SettingsUi.Run("dev");
                 return 0;
             }
@@ -87,10 +99,11 @@ static class Program
             // ran from Downloads / temp: open the installed copy, so the taskbar, pins and later updates use it
             if (!inDir && !uninstall) { Process.Start(Path.Combine(Dir, "PlayIsland.exe")); return 0; }
             if (uninstall) { Sys.Root = Dir; Sys.Uninstall(); return 0; }
-            Sys.Root = Dir;
+            Sys.Root = Dir; Sys.Bin = Dir;
             try { Sys.MoveStartupToTask(); } catch (Exception e) { Sys.Log("moving Start with Windows to a logon task", e); }
             SettingsUi.Run(ver, arg);
             return 0;
+#endif
         }
         catch (Exception e)
         {
