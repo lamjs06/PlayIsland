@@ -13,7 +13,8 @@ pub struct Island { /// where the glass lies behind the open page and its tab ba
     pub film: bool, lift: Spring, then: Option<View>, flow: Option<Flow>, note: Option<Shown>, gone: Option<Shown>, scan: Scan, balls: Balls, /// when this view and the one before it came
     came: f64, went: f64, /// a swipe: the content slides this way
     pub slide: f32, /// the earbuds and the batteries have a tab, and how far the sign of the earbuds is out
-    buds: bool, power: bool, pair: Spring, pub hits: Vec<Hit>, pub hover: Option<Act>, pub over: bool, pub shown: Fade }
+    buds: bool, power: bool, pair: Spring, pub hits: Vec<Hit>, pub hover: Option<Act>, pub over: bool, pub shown: Fade, /// Settings "Notch": the pill hangs from the top edge, as in the Settings preview
+    pub notch: bool }
 fn round(h: f64) -> f64 { (h / 2.0).min(1.05) }
 /// the window the island needs, in P: the largest page or pill, the swing of its springs, what grows under the mouse, the balls beside it and the tab bar below
 pub fn room(m: &Model) -> (f32, f32) {
@@ -27,7 +28,7 @@ pub fn room(m: &Model) -> (f32, f32) {
 const SWING: f32 = 1.17;
 pub fn bar_zoom(m: &Model) -> f32 { 1.0 + 0.7 * (m.x.zoom - 1.0) }
 impl Island {
-    pub fn new() -> Self { Island { glass: Default::default(), cur: View::Idle, prev: None, w: Spring::at(BLOB as f64), h: Spring::at(1.0), rad: Spring::at(0.5), fin: Fade::at(1.0), fout: Fade::at(0.0), tabs: Fade::at(0.0), drip: Spring::at(0.0), tab: Knob::at(0.0), bar: r(0.0, 0.0, 0.0, 0.0), held: false, film: false, lift: Spring::at(0.0), then: None, flow: None, note: None, gone: None, scan: Scan::Rest, balls: Balls::default(), came: -9.0, went: -9.0, slide: 0.0, buds: false, power: false, pair: Spring::at(0.0), hits: vec![], hover: None, over: false, shown: Fade::at(1.0) } }
+    pub fn new() -> Self { Island { glass: Default::default(), cur: View::Idle, prev: None, w: Spring::at(BLOB as f64), h: Spring::at(1.0), rad: Spring::at(0.5), fin: Fade::at(1.0), fout: Fade::at(0.0), tabs: Fade::at(0.0), drip: Spring::at(0.0), tab: Knob::at(0.0), bar: r(0.0, 0.0, 0.0, 0.0), held: false, film: false, lift: Spring::at(0.0), then: None, flow: None, note: None, gone: None, scan: Scan::Rest, balls: Balls::default(), came: -9.0, went: -9.0, slide: 0.0, buds: false, power: false, pair: Spring::at(0.0), hits: vec![], hover: None, over: false, shown: Fade::at(1.0), notch: false } }
     pub fn busy_view(&self) -> View { self.then.unwrap_or(self.cur) }
     /// true when it starts to move
     pub fn go(&mut self, v: View, m: &Model) -> bool {
@@ -120,7 +121,8 @@ impl Island {
         let (x, y) = self.reach(); l = l.min(q.cx() - x * u); e = e.max(q.cx() + y * u); r(l, 0.0, e - l, b)
     }
     pub fn draw(&mut self, p: &Pen, m: &Model, cx: f32, top: f32, u: f32) {
-        let q = self.rect(cx, top, u); let rad = (self.rad.x as f32 * u).min(q.h / 2.0).max(if self.h.x < 1.4 { q.h / 2.0 } else { 0.0 }); let mut hits = vec![];
+        let q = self.rect(cx, top, u); let hang = if self.notch { 0.45 * u } else { 0.0 }; let body = r(q.x, q.y - hang, q.w, q.h + hang);
+        let rad = if self.notch && self.h.x < 1.4 { (0.42 * u).min(body.h / 2.0) } else { (self.rad.x as f32 * u).min(q.h / 2.0).max(if self.h.x < 1.4 { q.h / 2.0 } else { 0.0 }) }; let mut hits = vec![];
         let a = self.shown.x as f32; self.glass = Default::default(); if a <= 0.0 { self.hits.clear(); return; }
         let mut ui = Ui { page: None, p, m, u, hits: &mut hits, hover: self.hover, note: None, age: 9999.0 }; let flow = self.flow.is_some();
         self.balls.draw(p, m, cx, top, u, self.w.x / 2.0, a, ui.hits); let d = self.drip.x as f32; let see = if self.cur == View::Enroll || self.prev == Some(View::Enroll) { 0.0 } else if m.behind.is_some() && (self.cur.page() || self.prev.map_or(false, |v| v.page())) { smooth(1.3, 1.85, self.h.x as f32) } else { smooth(3.2, 4.2, self.h.x as f32) }; let low = 1.0 - m.clear * see;
@@ -128,17 +130,17 @@ impl Island {
         let big = u; let u = u * bar_zoom(m); let end = q.y + q.h; let wide = self.places()[5] * crate::views::TAB + 0.26; let (w, y, n, soft) = if self.film { (0.93 + wide * smooth(0.66, 1.0, d) + (d - 1.0).max(0.0) * 1.8, 1.42 * d - 0.95, (0.98 - d).max(0.0) * 1.1, smooth(0.9, 1.0, d)) } else { (0.9 + wide * smooth(0.35, 0.95, d) + (d - 1.0).max(0.0), 1.42 * d - 0.95, (0.62 - 0.9 * d).max(0.0) * 1.4, smooth(0.7, 0.98, d)) };
         let (hold, bh) = (0.03 * self.tab.lift.x.clamp(0.0, 1.0) as f32, 0.93 * u); self.bar = r(cx - w * u / 2.0 + self.tab.dx.x as f32 * bh, end + y * u + self.tab.dy.x as f32 * bh, w * u, bh).inset(-hold * bh); // held, the whole bar is a little larger and goes with the hand
          let n = n * u; let neck = r(cx - n / 2.0, end - 0.3 * u, n, (self.bar.y + 0.4 * u - end + 0.3 * u).max(0.0));
-        if m.clear > 0.0 { let (b, k) = (self.bar.inset(1.0), a * see); self.glass = [(q.inset(1.0), rad - 1.0, k), (b, b.h / 2.0, k * soft)]; }
+        if m.clear > 0.0 { let (b, k) = (self.bar.inset(1.0), a * see); self.glass = [(body.inset(1.0), rad - 1.0, k), (b, b.h / 2.0, k * soft)]; }
         // the desktop seen through the page and the tab bar: clear glass with a round edge, a little out of focus as on the lock screen
         if let Some(b) = m.behind.as_ref().filter(|_| see > 0.0) { let s = unsafe { b.GetSize() }; let all = r(0.0, 0.0, s.width, s.height); self.glass = Default::default();
-            for (q, rad, k, page) in [(q, rad, a * see, true), (self.bar, self.bar.h / 2.0, a * see * soft, false)] { if k > 0.01 {
+            for (q, rad, k, page) in [(body, rad, a * see, true), (self.bar, self.bar.h / 2.0, a * see * soft, false)] { if k > 0.01 {
                 // clear glass, a little out of focus where it is still dark and sharp at the bottom, as on the Siri cards. The tab bar is blurred so much that only the colour of the desktop is left
                 let show = |p: &Pen| p.image(b, all, 0.0, 1.0); let blur = |by: f32, full: f32| p.bent(q, rad, 1.0, 0.0, |p| p.frosted_glass(by * u, full, show));
                 let glass = || { if !page { return blur(3.2, 2.0); } p.bent(q, rad, 1.0, 0.0, show); let from = material::melts(q); let (from, to) = (from + 0.2 * (1.0 - from), from + 0.75 * (1.0 - from)); let h = (to - from) * q.h; p.faded(r(q.x, q.y - h, q.w, to * q.h + h), h, || blur(0.3, 1.1)); };
                 p.layer(q, 0.0, k, || match p.g.skin(q, rad, see) { Ok(s) => p.masked(&s, q, glass), Err(_) => glass() }); } } }
-        ui.page = Some((q, low)); material::island(p, q, rad, a, low, m.behind.is_some(), (d > 0.01).then_some((self.bar, neck, 0.2 * u * (1.0 - soft)))); let u = big;
+        ui.page = Some((q, low)); material::island(p, body, rad, a, low, m.behind.is_some(), (d > 0.01).then_some((self.bar, neck, 0.2 * u * (1.0 - soft)))); let u = big;
         // its signs stay readable over a white window
-        if m.behind.is_some() && d > 0.01 { let has = material::shade(q, 1.0, low, true).last().map_or(0.0, |s| s.1.3); p.rr(self.bar, self.bar.h / 2.0, BLACK.a(((material::veil(low) - has) / (1.0 - has).max(0.01)).max(0.0) * a * see * soft)); }
+        if m.behind.is_some() && d > 0.01 { let has = material::shade(body, 1.0, low, true).last().map_or(0.0, |s| s.1.3); p.rr(self.bar, self.bar.h / 2.0, BLACK.a(((material::veil(low) - has) / (1.0 - has).max(0.01)).max(0.0) * a * see * soft)); }
         let show = |v: View, n: Option<&Shown>, f: f32, coming: bool, ui: &mut Ui| {
             if f <= 0.0 { return; } let z = match n { Some(n) if v == View::Note => { let (z, k) = (n.n.size(), n.n.zoom(m)); (z.0 * k, z.1 * k) } _ => { let z = v.size(m); (z.0, z.1) } }; let l = self.lift.x as f32; let big = u * n.filter(|_| v == View::Note).map_or_else(|| v.zoom(m), |n| n.n.zoom(m));
             // pills keep their two ends at the ends of the island, whatever its size is now; pages are drawn at full size and cut
@@ -179,6 +181,11 @@ mod tests {
                 let q = i.rect(0.0, 0.0, 1.0); let (l, r) = i.reach(); let side = (-q.x).max(q.x + q.w).max(l).max(r); let low = q.y + q.h + if v.tabs() { 1.42 * bar_zoom(m) * i.drip.x.max(0.0) as f32 } else { 0.0 }; if side / w > most.0 { most = (side / w, v); } assert!(side <= w / 2.0 && low <= h, "{v:?} at zoom {zoom}: {side} of {}, {low} of {h}", w / 2.0); } };
             for v in View::ALL { i.set_over(true); look(&mut i, &mut m, *v, 110); for n in [4, 6, 9, 13] { look(&mut i, &mut m, View::Music, n); look(&mut i, &mut m, *v, 60); } look(&mut i, &mut m, View::Calendar, 7); look(&mut i, &mut m, *v, 60); i.set_over(false); look(&mut i, &mut m, View::Idle, 40); }
         } } println!("most: {most:?} of 0.5"); assert!(most.0 > 0.4, "the window is far too large: {most:?}");
+    }
+    #[test] fn a_notch_hangs_from_the_top_edge() {
+        let m = Model::default(); let mut i = Island::new(); i.notch = true; i.go(View::Idle, &m); for _ in 0..288 { i.step(1.0 / 144.0, &m); }
+        let q = i.rect(100.0, 0.0, 32.0); assert_eq!(q.y, 0.0, "the visible notch starts at the top edge"); assert!((q.h - 32.0).abs() < 1.0, "the visible height stays the pill height: {}", q.h);
+        let a = i.area(&m, 100.0, 0.0, 32.0); assert_eq!(a.y, 0.0); assert!(a.h >= 32.0);
     }
     #[test] fn closing_passes_the_blob_then_grows() {
         let m = Model::default(); let mut i = Island::new(); i.go(View::Player, &m); for _ in 0..288 { i.step(1.0 / 144.0, &m); } assert!((i.w.x - 9.4).abs() < 0.01);

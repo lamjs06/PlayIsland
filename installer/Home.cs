@@ -87,7 +87,7 @@ partial class SettingsUi
     void ShowIsland(double height, double offset) { ShowIsland(height, offset, false); }
     void ShowIsland(double height, double offset, bool comes)
     {
-        prevH = height; prevY = offset; if (stage == null || bar == null) return; played++; const double z = 1.35; bool pill = S("shape") == "island"; double gap = pill ? 6 * z : 0, u = 44 * z * height / 100 - 2 * gap; bar.Height = 44 * z;
+        prevH = height; prevY = offset; if (stage == null || bar == null) return; played++; const double z = 1.35; bool pill = S("shape") != "notch"; double gap = pill ? 6 * z : 0, u = 44 * z * height / 100 - 2 * gap; bar.Height = 44 * z;
         // the notch is a pill whose upper part is above the screen
         double more = pill ? 0 : u * 0.45; MorphTo(u * 4.4, u + more, pill ? u / 2 : u * 0.42, gap + offset * z - more); Ease(isl, UIElement.OpacityProperty, On("notch") ? 1 : 0.2, 200, null);
         if (!On("notch")) { act.Children.Clear(); return; } var s = Song(u); s.Margin = new Thickness(0, more, 0, 0); if (comes) { Put(s); return; }
@@ -171,7 +171,7 @@ partial class SettingsUi
         if (runBtn == null) return; bool run = isRunning == true;
         heroTitle.Text = Lang.T(isRunning == null ? "Checking..." : run ? "PlayIsland is on" : Sys.Off ? "PlayIsland is off" : "PlayIsland is stopped"); heroSub.Text = Lang.T(Sys.Off ? "Win + L uses the Windows lock screen." : run ? "Move the mouse to the top of the screen and click the island." : "Press Start to bring the island back.");
         runBtn.Content = Lang.T(run ? "Restart" : "Start"); runBtn.Visibility = lockBtn.Visibility = Sys.Off ? Visibility.Collapsed : Visibility.Visible;
-        links["island"].Text = Lang.T(!On("notch") ? "Off" : S("shape") == "island" ? "Floating pill" : "Notch at the top edge"); links["acts"].Text = string.Format(Lang.T("{0} of {1} are on"), acts.Count(a => a.IsChecked == true), acts.Count);
+        links["island"].Text = Lang.T(!On("notch") ? "Off" : S("shape") == "notch" ? "Notch at the top edge" : "Floating pill"); links["acts"].Text = string.Format(Lang.T("{0} of {1} are on"), acts.Count(a => a.IsChecked == true), acts.Count);
         foreach (var g in groups) { int on = g.Value.Count(a => a.IsChecked == true); links[g.Key].Text = on == g.Value.Count ? Lang.T("On") : on == 0 ? Lang.T("Off") : string.Format(Lang.T("{0} of {1} are on"), on, g.Value.Count); }
         links["me"].Text = Name(); links["wall"].Text = Lang.T(S("wallpaper") == "" ? "Desktop" : "Your own"); links["clock"].Text = Lang.T(On("clock") ? "On" : "Off");
         links["look"].Text = Lang.T(!On("lockScreen") ? "Off" : hasFace ? "Opens with Face ID" : "On");

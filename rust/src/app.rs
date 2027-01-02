@@ -112,7 +112,7 @@ pub fn run(o: Opts) -> Result<()> { unsafe {
     // the lock comes first; everything else starts after its first frame is on screen
     if (o.logon && a.on("logonLock", false) && a.on("lockScreen", true)) || o.demo.is_some() { a.lock("start"); log(&format!("lock on screen after {} ms", t0.elapsed().as_millis())); }
     if o.logon { a.hello = Some(if a.locked { f64::INFINITY } else { 1.5 }); }
-    sys::ISLAND.store(a.on("notch", true), Relaxed); a.tell_size(); a.place(); watchdog(a.vis.0 as isize); if a.on("glass", true) && o.bench.is_none() { crate::glass::load(&a.g); }
+    sys::ISLAND.store(a.on("notch", true), Relaxed); a.i.notch = a.style["shape"].as_str() == Some("notch"); a.tell_size(); a.place(); watchdog(a.vis.0 as isize); if a.on("glass", true) && o.bench.is_none() { crate::glass::load(&a.g); }
     for id in [GUID_ACDC_POWER_SOURCE, GUID_BATTERY_PERCENTAGE_REMAINING, GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS] { let _ = RegisterPowerSettingNotification(vis, &id, DEVICE_NOTIFY_WINDOW_HANDLE); }
     let _ = WTSRegisterSessionNotification(vis, NOTIFY_FOR_THIS_SESSION); let _ = windows::Win32::System::DataExchange::AddClipboardFormatListener(vis); let _ = RegisterDragDrop(inp, &IDropTarget::from(Drop_));
     SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(front), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS); follow(GetForegroundWindow());
@@ -143,13 +143,13 @@ fn style_time() -> u64 { std::fs::metadata(data_dir().join("style.json")).and_th
 fn dpi() -> f32 { unsafe { let (mut x, mut y) = (0, 0); if GetDpiForMonitor(MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY), MDT_EFFECTIVE_DPI, &mut x, &mut y).is_ok() && x > 0 { x as f32 } else { GetDpiForSystem() as f32 } } }
 fn geometry(st: &serde_json::Value) -> Geo { unsafe {
     let mon = RECT { left: 0, top: 0, right: GetSystemMetrics(SM_CXSCREEN).max(640), bottom: GetSystemMetrics(SM_CYSCREEN).max(480) }; let mut r = RECT::default();
-    let bar = FindWindowW(w!("ShellBarraDeMenus"), None).ok().filter(|b| GetWindowRect(*b, &mut r).is_ok()).map(|_| (r.bottom - r.top) as f32); let (u, top) = fit((mon.right, mon.bottom), dpi() / 96.0, bar, st["islandHeight"].as_f64(), st["islandOffset"].as_f64()); Geo { mon, u, top }
+    let bar = FindWindowW(w!("ShellBarraDeMenus"), None).ok().filter(|b| GetWindowRect(*b, &mut r).is_ok()).map(|_| (r.bottom - r.top) as f32); let (u, top) = fit((mon.right, mon.bottom), dpi() / 96.0, bar, st["islandHeight"].as_f64(), st["islandOffset"].as_f64(), st["shape"].as_str() != Some("notch")); Geo { mon, u, top }
 } }
 /// How high the pill is, and how far below the top edge. `sc`: the scale of the screen, 1.25 = 125 %. `bar`: how high the menu bar of WacOS is; the pill then sits in it. The last two are the percent and the px from Settings.
 /// Without a bar the pill is 32 px high at 100 %: its smallest text is then as large as the small text of Windows. A large screen with a small scale counts as a larger one, or the pill would be tiny there
-fn fit((w, h): (i32, i32), sc: f32, bar: Option<f32>, size: Option<f64>, off: Option<f64>) -> (f32, f32) {
+fn fit((w, h): (i32, i32), sc: f32, bar: Option<f32>, size: Option<f64>, off: Option<f64>, island: bool) -> (f32, f32) {
     let sc = sc.clamp(1.0, 5.0); let b = bar.filter(|b| (24.0 * sc..=80.0 * sc).contains(b)).unwrap_or(40.0 * sc.max(w.min(h) as f32 / 1440.0));
-    let gap = (b * 0.11).round(); let u = ((b - 2.0 * gap) * size.unwrap_or(100.0).clamp(60.0, 140.0) as f32 / 100.0).round(); (u, gap + off.unwrap_or(0.0).clamp(-15.0, 15.0) as f32 * sc)
+    let gap = if island { (b * 0.11).round() } else { 0.0 }; let u = ((b - 2.0 * gap) * size.unwrap_or(100.0).clamp(60.0, 140.0) as f32 / 100.0).round(); (u, (gap + off.unwrap_or(0.0).clamp(-15.0, 15.0) as f32 * sc).max(0.0))
 }
 /// the window of the island: in the middle of the top edge, and never wider than the screen. `room`: what it needs, in P
 fn window(m: RECT, u: f32, top: f32, room: (f32, f32)) -> RECT { let w = ((room.0 * u).ceil() as i32).min(m.right - m.left); RECT { left: (m.left + m.right - w) / 2, top: m.top, right: (m.left + m.right + w) / 2, bottom: m.top + ((top + room.1 * u).ceil() as i32).min(m.bottom - m.top) } }
@@ -164,7 +164,7 @@ mod geometry_tests {
     #[test] fn the_pill_and_its_mouse_area_match_on_every_screen() {
         println!("{:>11} {:>5} {:>7} {:>5} {:>4} {:>20} {:>20}", "screen", "scale", "bar", "pill", "top", "drawn (with lyrics)", "takes the mouse");
         for (w, h) in [(1920, 1080), (2560, 1440), (3840, 2160), (1366, 768), (1280, 720), (3440, 1440), (1080, 1920)] { for sc in [1.0, 1.25, 1.5f32] { for bar in [None, Some((30.4 * sc).floor())] {
-            let mon = RECT { left: 0, top: 0, right: w, bottom: h }; let (u, top) = fit((w, h), sc, bar, None, None); let own = bar.unwrap_or(0.0); let at = format!("{w}x{h} at {sc}, bar {bar:?}");
+            let mon = RECT { left: 0, top: 0, right: w, bottom: h }; let (u, top) = fit((w, h), sc, bar, None, None, true); let own = bar.unwrap_or(0.0); let at = format!("{w}x{h} at {sc}, bar {bar:?}");
             // large enough to read and to hit, not more than a tenth of the screen, and inside the bar when there is one
             assert!(u >= if bar.is_some() { 24.0 } else { 32.0 } * sc - 2.5, "{at}: too small, {u}"); assert!(u < 0.1 * w.min(h) as f32, "{at}: too large, {u}"); assert!(top >= 2.0 && (bar.is_none() || top + u <= own), "{at}: not in the bar");
             let mut m = Model::default(); m.cal_on = true; m.x.zoom = crate::tools::PAGE.min(most_zoom(mon, u)); m.x.home = crate::tools::home(&serde_json::Value::Null, true, (w as f32 / u - 1.5) / m.x.zoom); let win = window(mon, u, top, room(&m)); assert!(win.left >= 0 && win.right <= w && win.bottom <= h && (win.left - (w - win.right)).abs() <= 1, "{at}: {win:?}");
@@ -182,9 +182,10 @@ mod geometry_tests {
     }
     /// a bar that hides itself, is broken or is no bar at all does not count; neither do numbers from an old or damaged file
     #[test] fn odd_numbers_never_give_an_odd_island() {
-        let s = (1920, 1080); let own = fit(s, 1.0, None, None, None); assert_eq!(own, (32.0, 4.0)); for b in [0.0, 2.0, 12.0, 119.0, 1080.0, -40.0, f32::NAN] { assert_eq!(fit(s, 1.0, Some(b), None, None), own, "bar {b}"); }
-        assert_eq!(fit(s, 1.25, Some(38.0), Some(105.0), Some(1.0)), (32.0, 5.25), "the PC of the owner stays as it was"); assert_eq!(fit((3840, 2160), 1.0, None, None, None).0, 46.0, "4K at 100 %: not half as large");
-        for n in [0.0, -5.0, 1e300, f64::NAN, f64::INFINITY] { let (u, t) = fit(s, 1.0, None, Some(n), Some(n)); assert!(u.is_nan() == n.is_nan() && (n.is_nan() || (19.0..=45.0).contains(&u) && t.abs() < 20.0), "{n}: {u} {t}"); } for sc in [0.0, -1.0, 99.0] { assert!((20.0..=200.0).contains(&fit(s, sc, None, None, None).0)); }
+        let s = (1920, 1080); let own = fit(s, 1.0, None, None, None, true); assert_eq!(own, (32.0, 4.0)); for b in [0.0, 2.0, 12.0, 119.0, 1080.0, -40.0, f32::NAN] { assert_eq!(fit(s, 1.0, Some(b), None, None, true), own, "bar {b}"); }
+        assert_eq!(fit(s, 1.25, Some(38.0), Some(105.0), Some(1.0), true), (32.0, 5.25), "the PC of the owner stays as it was"); assert_eq!(fit((3840, 2160), 1.0, None, None, None, true).0, 46.0, "4K at 100 %: not half as large");
+        for n in [0.0, -5.0, 1e300, f64::NAN, f64::INFINITY] { let (u, t) = fit(s, 1.0, None, Some(n), Some(n), true); assert!(u.is_nan() == n.is_nan() && (n.is_nan() || (19.0..=45.0).contains(&u) && t.abs() < 20.0), "{n}: {u} {t}"); } for sc in [0.0, -1.0, 99.0] { assert!((20.0..=200.0).contains(&fit(s, sc, None, None, None, true).0)); }
+        let notch = fit(s, 1.0, None, None, None, false); assert_eq!(notch.1, 0.0, "the notch sits on the top edge"); assert!(notch.0 > own.0, "the notch keeps the full bar height");
     }
 }
 struct Bench { out: String, at: f64, step: usize, rows: String }
@@ -549,7 +550,7 @@ impl App {
     /// request.txt from the Settings app, or a changed style.json. False = neither (it was the key)
     fn settings(&mut self) -> bool {
         let f = data_dir().join("request.txt"); if let Ok(t) = std::fs::read_to_string(&f) { let _ = std::fs::remove_file(&f); match self.request(t.trim()) { Some(a) => match a.as_str() { "lock" => self.lock("settings"), "editHome" => self.act(Act::EditHome, 0.0), "duoTry" if !self.locked => { self.figure(); self.opened = None; self.m.note = None; self.m.duo_try = Some(self.m.now); if !self.m.live.iter().any(|l| l.0 == Live::Duo) { self.m.live.insert(0, (Live::Duo, None)); } self.m.pinned = Some(Live::Duo); self.dirty = true; } "duoTry" => {} "bitchord" => { log("BitChord: pairing is open for 5 minutes"); crate::connect::start(true) } "timerSet" => if self.opened == Some(View::TimerSet) { self.opened = None } else { self.ruler(); self.leave = Some(self.m.now + 8.0) }, "faceSetup" if self.on("notch", true) => self.enroll(), "faceSetup" => { let _ = hidden(std::process::Command::new(data_dir().join("FaceHelper.exe")).arg(data_dir()).arg(&auth::camera(&self.style)).arg("setup")).spawn(); } "faceTest" => self.lock("face test"), "faceReset" => { let _ = std::fs::remove_file(data_dir().join("face.dat")); } a => if let Some(s) = a.strip_prefix("timer ").and_then(|s| s.parse().ok()) { self.act(Act::TimerSet(s), 0.0) } }, None => log("settings request rejected") } return true; }
-        let s = read_json(&data_dir().join("style.json")).unwrap_or_default(); if s != self.style && s.is_object() { if online::place(&s) != online::place(&self.style) { self.m.weather = None; online::ask_again(); } let wall = ["wallpaper", "wallpaperFilm"].iter().any(|k| s[*k] != self.style[*k]); self.style = s; if wall { self.wall_ahead(); } crate::lang::set(&self.style); if !self.on("clipboard", true) { self.m.clips.retain(|c| c.pin); } self.m.rem_on = self.on("reminders", true); sys::REMIND.store(self.m.rem_on, Relaxed); if !self.on("codes", true) { self.m.code = None; } if !self.on("frozen", true) { self.m.hung = None; } self.m.cal_on = online::calendar_on(); if !self.m.cal_on { self.m.events.clear(); } online::calendar_again(); sys::ISLAND.store(self.on("notch", true), Relaxed); self.geo = geometry(&self.style); self.set_tools(); self.place(); return true; } false
+        let s = read_json(&data_dir().join("style.json")).unwrap_or_default(); if s != self.style && s.is_object() { if online::place(&s) != online::place(&self.style) { self.m.weather = None; online::ask_again(); } let wall = ["wallpaper", "wallpaperFilm"].iter().any(|k| s[*k] != self.style[*k]); self.style = s; if wall { self.wall_ahead(); } crate::lang::set(&self.style); if !self.on("clipboard", true) { self.m.clips.retain(|c| c.pin); } self.m.rem_on = self.on("reminders", true); sys::REMIND.store(self.m.rem_on, Relaxed); if !self.on("codes", true) { self.m.code = None; } if !self.on("frozen", true) { self.m.hung = None; } self.m.cal_on = online::calendar_on(); if !self.m.cal_on { self.m.events.clear(); } online::calendar_again(); sys::ISLAND.store(self.on("notch", true), Relaxed); self.i.notch = self.style["shape"].as_str() == Some("notch"); self.geo = geometry(&self.style); self.set_tools(); self.place(); return true; } false
     }
     fn ruler(&mut self) { let n = self.m.x.len[self.m.x.rest as usize] as f64; self.m.ruler = Ruler { p: n, to: n, shown: n as i32, ..Default::default() }; self.open(View::TimerSet) }
     fn request(&mut self, t: &str) -> Option<String> { let ok = |a: &str| matches!(a, "faceSetup" | "faceTest" | "faceReset" | "lock" | "timerSet" | "duoTry" | "editHome" | "bitchord") || a.strip_prefix("timer ").map_or(false, |n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())); if !auth::has_password() { return ok(t).then(|| t.to_string()); } let now = self.m.now; self.nonces.retain(|_, x| now - *x < 300.0); let a = auth::signed(t)?; if !ok(&a.0) || self.nonces.insert(a.1, now).is_some() { return None; } Some(a.0) }
@@ -788,7 +789,7 @@ impl App {
     fn click_pill(&mut self) {
         if self.pick() == View::Need { return self.need(); }
         // what came with Quick Share: its folder, with the file marked
-        if self.pick() == View::ProgDone { if let Some(f) = self.m.x.got.first() { let _ = std::os::windows::process::CommandExt::raw_arg(&mut std::process::Command::new("explorer.exe"), format!("/select,\"{}\"", f.display())).spawn(); self.m.progs.retain(|p| p.id != "qs"); self.forget_share(); return; } }
+        if self.pick() == View::ProgDone { if let Some(f) = self.m.x.got.first() { let _ = std::process::Command::new("explorer.exe").arg(format!("/select,{}", f.display())).spawn(); self.m.progs.retain(|p| p.id != "qs"); self.forget_share(); return; } }
         let note = if self.pick() == View::Note { self.m.note.take().map(|n| n.n) } else { None };
         if self.pair && matches!(note, Some(Note::Text(0xE8D6, ..))) { self.pair = false; crate::connect::answer(true); log("BitChord: the number was accepted"); return; }
         if let Some(Note::Toast(..)) = &note { return self.act(Act::OpenMsg, 0.0); }
