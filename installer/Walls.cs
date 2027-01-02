@@ -187,7 +187,7 @@ partial class SettingsUi
     // shortcut: a fast video without such a layer plays as it is; encode it anew when somebody has one
     static string Slower(string f)
     {
-        string ff = Sys.Ffmpeg(); if (ff == null) return null;
+        string ff = Sys.Ffmpeg(); if (ff == null || f.IndexOf('"') >= 0) return null;
         var m = Regex.Match(Ff(ff, "-hide_banner -i \"" + f + "\""), @"Video:.*?([\d.]+) fps"); double fps;
         if (!m.Success || !double.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out fps)) return null;
         int every = (int)Math.Round(fps / 60); if (every < 2) return null;

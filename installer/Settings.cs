@@ -35,7 +35,10 @@ static class Sys
     {
         string tmp = file + ".tmp"; File.WriteAllText(tmp, text, new UTF8Encoding(true));
         try { if (File.Exists(file)) File.Replace(tmp, file, null); else File.Move(tmp, file); }
-        catch (IOException) { File.WriteAllText(file, text, new UTF8Encoding(true)); try { File.Delete(tmp); } catch (IOException) { } }   // another program has it open
+        catch (IOException) {
+            for (int i = 0; i < 8; i++) { System.Threading.Thread.Sleep(40); try { if (File.Exists(file)) File.Replace(tmp, file, null); else File.Move(tmp, file); return; } catch (IOException) { } }
+            File.WriteAllText(file, text, new UTF8Encoding(true)); try { File.Delete(tmp); } catch (IOException) { }   // another program still has it open
+        }
     }
     static void AppendLogLine(string line)
     {
@@ -199,7 +202,8 @@ static class Sys
     static bool IsAdmin() { using (var me = System.Security.Principal.WindowsIdentity.GetCurrent()) return new System.Security.Principal.WindowsPrincipal(me).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator); }
     public static void StopLock()
     {
-        foreach (var p in Process.GetProcessesByName("PlayIslandCore")) using (p) try { p.Kill(); p.WaitForExit(3000); } catch (Exception e) { Log("stopping the island (pid " + p.Id + ")", e); }
+        string root = (Root ?? "").TrimEnd('\\') + "\\";
+        foreach (var p in Process.GetProcessesByName("PlayIslandCore")) using (p) try { if (Older.PathOf(p.Id).StartsWith(root, StringComparison.OrdinalIgnoreCase)) { p.Kill(); p.WaitForExit(3000); } } catch (Exception e) { Log("stopping the island (pid " + p.Id + ")", e); }
         System.Threading.Thread.Sleep(400);
     }
     // false: password.txt is empty or cannot be read, so nothing can be signed and the lock would not listen
@@ -953,7 +957,7 @@ partial class SettingsUi
         var shapes = new StackPanel { Orientation = Orientation.Horizontal };
         foreach (string k in new[] { "island", "notch" })
         {
-            string v = k; var r = new RadioButton { Style = (Style)Res("Pill"), GroupName = "shape", Content = Lang.T(k == "island" ? "Floating pill" : "Notch"), IsChecked = (S("shape") == "island") == (k == "island") };
+            string v = k; var r = new RadioButton { Style = (Style)Res("Pill"), GroupName = "shape", Content = Lang.T(k == "island" ? "Floating pill" : "Notch"), IsChecked = (S("shape") == "notch") == (k == "notch") };
             r.Checked += delegate { style["shape"] = v; Save(); ShowIsland(prevH, prevY); if (!Sys.Off && Sys.Running()) { Sys.StopLock(); Sys.StartLock(); } }; shapes.Children.Add(r);
         }
         AddRow(c, "Home page", null, Btn("Edit", () => { if (!Sys.Running()) { Say("Start PlayIsland first"); return; } Asked("editHome"); }));
