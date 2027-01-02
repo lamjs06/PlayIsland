@@ -103,7 +103,7 @@ impl Gfx {
                 (Fam::Text, true) => w!("SF Pro Text"), (Fam::Display, true) => w!("SF Pro Display"), (Fam::Round, true) => w!("SF Pro Rounded"),
                 (Fam::Text, _) => w!("Segoe UI Variable Text"), _ => w!("Segoe UI Variable Display"),
             };
-            let t = self.dw.CreateTextFormat(n, self.own.as_ref().filter(|_| matches!(fam, Fam::Serif | Fam::Slab | Fam::Sign)), DWRITE_FONT_WEIGHT(weight), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, px.max(1.0), w!("en-us")).unwrap();
+            let t = self.dw.CreateTextFormat(n, self.own.as_ref().filter(|_| matches!(fam, Fam::Serif | Fam::Slab | Fam::Sign)), DWRITE_FONT_WEIGHT(weight), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, px.max(1.0), w!("en-us")).or_else(|_| self.dw.CreateTextFormat(w!("Segoe UI"), None, DWRITE_FONT_WEIGHT(weight), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, px.max(1.0), w!("en-us"))).unwrap_or_else(|e| { crate::util::log(&format!("font: {e}")); self.dw.CreateTextFormat(w!("Segoe UI"), None, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 12.0, w!("en-us")).expect("DirectWrite") });
             if let (Some(h), Ok(t)) = (&self.han, t.cast::<IDWriteTextFormat1>()) { let _ = t.SetFontFallback(h); }
             let _ = t.SetTextAlignment(match al { Al::L => DWRITE_TEXT_ALIGNMENT_LEADING, Al::M => DWRITE_TEXT_ALIGNMENT_CENTER, Al::R => DWRITE_TEXT_ALIGNMENT_TRAILING });
             if wrap { let _ = t.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR); }
@@ -271,7 +271,7 @@ pub struct Pen<'a> { pub g: &'a Gfx, pub c: &'a ID2D1DeviceContext, br: ID2D1Sol
     pub glass: Option<&'a crate::glass::Sheet>, /// the blurred wallpaper and where it lies: what a card is made of without real glass
     pub frost: std::cell::RefCell<Option<(Bmp, R)>> }
 impl<'a> Pen<'a> {
-    pub fn new(g: &'a Gfx, c: &'a ID2D1DeviceContext) -> Pen<'a> { let br = unsafe { c.CreateSolidColorBrush(&WHITE.d(), None).unwrap() }; Pen { g, c, br, glass: None, frost: Default::default() } }
+    pub fn new(g: &'a Gfx, c: &'a ID2D1DeviceContext) -> Pen<'a> { let br = unsafe { c.CreateSolidColorBrush(&WHITE.d(), None).unwrap_or_else(|e| { crate::util::log(&format!("brush: {e}")); c.CreateSolidColorBrush(&WHITE.d(), None).expect("brush") }) }; Pen { g, c, br, glass: None, frost: Default::default() } }
     fn b(&self, c: C) -> &ID2D1SolidColorBrush { unsafe { self.br.SetColor(&c.d()) }; &self.br }
     pub fn rr(&self, q: R, rad: f32, c: C) { if q.w > 0.0 && q.h > 0.0 { unsafe { self.c.FillRoundedRectangle(&rrect(q, rad), self.b(c)) } } }
     pub fn replay(&self, l: &ID2D1CommandList) { unsafe { self.c.DrawImage(l, None, None, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_COMPOSITE_MODE_SOURCE_OVER) } }

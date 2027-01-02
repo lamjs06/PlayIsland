@@ -918,7 +918,7 @@ impl App {
     fn click_pill(&mut self) {
         if self.pick() == View::Need { return self.need(); }
         // what came with Quick Share: its folder, with the file marked
-        if self.pick() == View::ProgDone { if let Some(f) = self.m.x.got.first() { let _ = std::os::windows::process::CommandExt::raw_arg(&mut std::process::Command::new("explorer.exe"), format!("/select,\"{}\"", f.display())).spawn(); self.m.progs.retain(|p| p.id != "qs"); self.forget_share(); return; } }
+        if self.pick() == View::ProgDone { if let Some(f) = self.m.x.got.first() { let _ = std::process::Command::new("explorer.exe").arg(format!("/select,{}", f.display())).spawn(); self.m.progs.retain(|p| p.id != "qs"); self.forget_share(); return; } }
         let note = if self.pick() == View::Note { self.m.note.take().map(|n| n.n) } else { None };
         if self.pair && matches!(note, Some(Note::Text(0xE8D6, ..))) { self.pair = false; crate::connect::answer(true); log("BitChord: the number was accepted"); return; }
         if let Some(Note::Toast(..)) = &note { return self.act(Act::OpenMsg, 0.0); }

@@ -35,7 +35,15 @@ function Test-PasswordHash([string]$password, [string]$stored, [switch]$UpgradeL
     $valid = Test-PasswordHash $password $stored
     if ($valid -and -not ($stored -cmatch '^pbkdf2-sha256\$(\d+)\$' -and [int]$Matches[1] -ge 600000)) {
       try {
-        [IO.File]::WriteAllText($pwFile, (New-PasswordHash $password), [Text.Encoding]::ASCII)
+        $mutex = $null; $got = $false
+        try {
+          $mutex = New-Object System.Threading.Mutex($false, 'Local\PlayIslandPassword')
+          try { $got = $mutex.WaitOne(5000) } catch [System.Threading.AbandonedMutexException] { $got = $true }
+          if (-not $got) { throw 'password.txt is in use' }
+          $tmp = "$pwFile.tmp"
+          [IO.File]::WriteAllText($tmp, (New-PasswordHash $password), [Text.Encoding]::ASCII)
+          if (Test-Path $pwFile) { [IO.File]::Replace($tmp, $pwFile, [NullString]::Value) } else { [IO.File]::Move($tmp, $pwFile) }
+        } finally { if ($got -and $mutex) { try { $mutex.ReleaseMutex() } catch { } }; if ($mutex) { $mutex.Dispose() } }
         Write-Log 'password: upgraded an old hash to PBKDF2-SHA256'
       } catch { Write-Log "password hash migration failed: $_" }
     }

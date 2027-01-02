@@ -45,7 +45,10 @@ static class Sys
     {
         string tmp = file + ".tmp"; File.WriteAllText(tmp, text, new UTF8Encoding(true));
         try { if (File.Exists(file)) File.Replace(tmp, file, null); else File.Move(tmp, file); }
-        catch (IOException) { File.WriteAllText(file, text, new UTF8Encoding(true)); try { File.Delete(tmp); } catch (IOException) { } }   // another program has it open
+        catch (IOException) {
+            for (int i = 0; i < 8; i++) { System.Threading.Thread.Sleep(40); try { if (File.Exists(file)) File.Replace(tmp, file, null); else File.Move(tmp, file); return; } catch (IOException) { } }
+            File.WriteAllText(file, text, new UTF8Encoding(true)); try { File.Delete(tmp); } catch (IOException) { }   // another program still has it open
+        }
     }
     static void AppendLogLine(string line)
     {
@@ -222,6 +225,7 @@ static class Sys
     static bool IsAdmin() { using (var me = System.Security.Principal.WindowsIdentity.GetCurrent()) return new System.Security.Principal.WindowsPrincipal(me).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator); }
     public static void StopLock()
     {
+        // only this install's core: Store uses the package folder, GitHub uses LocalAppData. Never the other copy.
         string bin = string.IsNullOrEmpty(Bin) ? Root : Bin;
         EachCore((p, path) => {
             if (!CoreOwn.Ours(bin, path)) return false;
