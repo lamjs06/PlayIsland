@@ -88,6 +88,7 @@ This VM is Windows Server 2022, build 20348, not Windows 11. Sideload used the t
 | Music island | After Windows Audio was started, the pill showed the music note and bars for Edge's "Store Test Song" | Not repeated |
 | Music page / pause | On this VM the pill hid under the pointer and the open page never appeared, so on-island pause was not confirmed | Not repeated |
 | Data folder | Writes went to the package `LocalCache\Local\PlayIsland`, not the plain `%LOCALAPPDATA%\PlayIsland` | Same |
+| GitHub copy still installed | Store Settings starts and stops only the core in the package folder. If the GitHub core is running, or still starts with Windows, Settings asks to close it and turn that autostart off | Same rule |
 
 On this VM the packaged write already reached the real key, so the one-time guide dialog did not appear. The dialog stays in the Store Settings for a PC where the write does not land. After the value was `1`, a normal `reg add` back to `0` was refused; an elevated reset worked.
 

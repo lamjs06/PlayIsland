@@ -91,6 +91,8 @@ static class Lang
         { "Windows keeps Win + L for its own lock screen. This Store copy cannot change that setting by itself.\n\nThe command is on the clipboard. Open Terminal or Command Prompt, paste it, press Enter, then restart PlayIsland.\n\nTo give Win + L back later, run the same command with 0 at the end.", "Windows 将 Win + L 留给自带锁屏。此商店版本无法自行更改该设置。\n\n命令已复制到剪贴板。打开终端或命令提示符，粘贴后按 Enter，然后重新启动 PlayIsland。\n\n以后若要交还 Win + L，请运行同一命令并把末尾改为 0。" },
         { "Windows still has Win + L turned off for PlayIsland. The command to give it back is on the clipboard. Paste it in Terminal or Command Prompt and press Enter.", "Windows 仍为 PlayIsland 关闭了 Win + L。交还命令已复制到剪贴板。请在终端或命令提示符中粘贴并按 Enter。" },
         { "The Microsoft Store updates PlayIsland. There is no separate updater in this copy.", "PlayIsland 由 Microsoft Store 更新。此版本没有单独的更新程序。" },
+        { "The GitHub version of PlayIsland is running, or still starts with Windows.\n\nClose it and turn off its Start with Windows, so only this Store copy runs?", "GitHub 版 PlayIsland 正在运行，或仍会随 Windows 启动。\n\n要关闭它并关掉它的“随 Windows 启动”，只让此商店版本运行吗？" },
+        { "The Microsoft Store copy of PlayIsland is running. Close that copy first. This GitHub copy will not stop it.", "Microsoft Store 版 PlayIsland 正在运行。请先关闭该版本。此 GitHub 版本不会停止它。" },
         { "Opens Installed apps. Windows removes the Store copy. If Win + L still opens PlayIsland, give it back first.", "打开“已安装的应用”。Windows 会移除商店版本。若 Win + L 仍打开 PlayIsland，请先交还该快捷键。" },
         { "To remove PlayIsland, open Windows Settings, Apps, Installed apps. If Win + L still opens PlayIsland after that, run this once:\n\n", "要移除 PlayIsland，请打开 Windows 设置 → 应用 → 已安装的应用。若之后 Win + L 仍打开 PlayIsland，请运行一次：\n\n" },
         { "Windows lock", "Windows 锁屏" },

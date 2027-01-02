@@ -45,6 +45,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & .\tests\migrate.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\tests\core-own.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Parse PowerShell scripts
         shell: powershell
         run: |

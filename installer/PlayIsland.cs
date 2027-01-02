@@ -32,15 +32,15 @@ static class Program
             string pkg = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
             Sys.Bin = pkg; Sys.Root = Dir; Directory.CreateDirectory(Dir); Lang.Load();
             if (arg == "home") { SettingsUi.RunHome(); return 0; }
-            if (arg == "logon") { Process.Start(Path.Combine(pkg, "PlayIslandCore.exe"), "--logon"); return 0; }
+            if (arg == "logon") { if (Sys.SettleGitHubCore()) Process.Start(Path.Combine(pkg, "PlayIslandCore.exe"), "--logon"); return 0; }
             if (arg == "uninstall") { Sys.Uninstall(); return 0; }
             try { File.WriteAllText(Path.Combine(Dir, "version.txt"), ReadResText("version.txt")); } catch (Exception e) { Sys.Log("writing version.txt", e); }
-            if (!Sys.Off && !Sys.Running()) Sys.StartLock();
+            if (!Sys.Off && Sys.SettleGitHubCore() && !Sys.Running()) Sys.StartLock();
             SettingsUi.Run(ReadResText("version.txt"), arg);
             return 0;
 #else
             if (arg == "home") { Sys.Root = Dir; Sys.Bin = Dir; Lang.Load(); SettingsUi.RunHome(); return 0; }   // the Home editor, opened by the island
-            if (arg == "logon") { Process.Start(Path.Combine(Dir, "PlayIslandCore.exe"), "--logon"); return 0; }
+            if (arg == "logon") { Sys.Root = Dir; Sys.Bin = Dir; if (Sys.SettlePackagedCore()) Process.Start(Path.Combine(Dir, "PlayIslandCore.exe"), "--logon"); return 0; }
             bool uninstall = arg == "uninstall", quiet = arg == "quiet";   // quiet: install/update only, no prompt, no window
             Sys.Root = Dir; Sys.Bin = Dir; Lang.Load();
             string self = Assembly.GetExecutingAssembly().Location;
@@ -101,6 +101,7 @@ static class Program
             if (uninstall) { Sys.Root = Dir; Sys.Uninstall(); return 0; }
             Sys.Root = Dir; Sys.Bin = Dir;
             try { Sys.MoveStartupToTask(); } catch (Exception e) { Sys.Log("moving Start with Windows to a logon task", e); }
+            Sys.SettlePackagedCore();
             SettingsUi.Run(ver, arg);
             return 0;
 #endif

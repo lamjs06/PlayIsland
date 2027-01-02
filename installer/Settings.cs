@@ -193,7 +193,19 @@ static class Sys
     }
 
     // the island itself: the hooks of Claude are the same program, but only the island holds this name
-    public static bool Running() { System.Threading.Mutex m; try { if (!System.Threading.Mutex.TryOpenExisting("Local\\PlayIslandScreen", out m)) return false; m.Dispose(); return true; } catch (UnauthorizedAccessException) { return true; } }
+    public static bool MutexHeld() { System.Threading.Mutex m; try { if (!System.Threading.Mutex.TryOpenExisting("Local\\PlayIslandScreen", out m)) return false; m.Dispose(); return true; } catch (UnauthorizedAccessException) { return true; } }
+    public static string CorePath() { return App("PlayIslandCore.exe"); }
+    static bool EachCore(Func<Process, string, bool> f)
+    {
+        bool any = false;
+        foreach (var p in Process.GetProcessesByName("PlayIslandCore")) using (p)
+            try { if (f(p, Older.PathOf(p.Id))) any = true; } catch (Exception e) { Log("looking at PlayIslandCore", e); }
+        return any;
+    }
+    // only the core of this install: a GitHub Settings must not treat the Store island as its own, and the other way round
+    public static bool Running() { return EachCore((p, path) => CoreOwn.Ours(string.IsNullOrEmpty(Bin) ? Root : Bin, path)); }
+    public static bool GitHubCoreRunning() { return EachCore((p, path) => CoreOwn.IsGitHubCorePath(path)); }
+    public static bool PackagedCoreRunning() { return EachCore((p, path) => CoreOwn.IsPackagedPath(path)); }
     public static bool Off;   // "Use PlayIsland" switched off: nothing may start the lock
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr FindWindow(string cls, string title);
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
@@ -202,15 +214,73 @@ static class Sys
     public static void WacNotch(bool show) { var h = FindWindow("ShellIlha", null); if (h != IntPtr.Zero) ShowWindow(h, show ? 8 : 0); }
     public static void StartLock()
     {
-        string exe = App("PlayIslandCore.exe"); if (!File.Exists(exe)) { Log("starting the island", new FileNotFoundException(exe)); return; }
+        if (OtherCoreRunning()) { Log("starting the island", new Exception("another PlayIsland core is running")); return; }
+        string exe = CorePath(); if (!File.Exists(exe)) { Log("starting the island", new FileNotFoundException(exe)); return; }
         // Windows blocks drops from normal apps onto an admin app: with admin rights, let Explorer start it without them
         if (IsAdmin()) Process.Start("explorer.exe", "\"" + exe + "\""); else Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = Root, UseShellExecute = false });
     }
     static bool IsAdmin() { using (var me = System.Security.Principal.WindowsIdentity.GetCurrent()) return new System.Security.Principal.WindowsPrincipal(me).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator); }
     public static void StopLock()
     {
-        foreach (var p in Process.GetProcessesByName("PlayIslandCore")) using (p) try { p.Kill(); p.WaitForExit(3000); } catch (Exception e) { Log("stopping the island (pid " + p.Id + ")", e); }
+        string bin = string.IsNullOrEmpty(Bin) ? Root : Bin;
+        EachCore((p, path) => {
+            if (!CoreOwn.Ours(bin, path)) return false;
+            try { p.Kill(); p.WaitForExit(3000); } catch (Exception e) { Log("stopping the island (pid " + p.Id + ")", e); }
+            return true;
+        });
         System.Threading.Thread.Sleep(400);
+    }
+    public static bool OtherCoreRunning()
+    {
+        string bin = string.IsNullOrEmpty(Bin) ? Root : Bin;
+        return EachCore((p, path) => !string.IsNullOrEmpty(path) && !CoreOwn.Ours(bin, path));
+    }
+    static void StopCoresWhere(Func<string, bool> match)
+    {
+        EachCore((p, path) => {
+            if (!match(path)) return false;
+            try { p.Kill(); p.WaitForExit(3000); } catch (Exception e) { Log("stopping another PlayIsland (pid " + p.Id + ")", e); }
+            return true;
+        });
+        System.Threading.Thread.Sleep(400);
+    }
+    public static bool GitHubAutostart()
+    {
+        try
+        {
+            string cmd = Tasks.Command("PlayIsland");
+            if (!string.IsNullOrEmpty(cmd) && CoreOwn.Under(CoreOwn.GitHubDir(), cmd)) return true;
+        }
+        catch (Exception e) { Log("reading the logon task", e); }
+        return File.Exists(StartLnk);
+    }
+    public static void DisableGitHubAutostart()
+    {
+        try
+        {
+            string cmd = Tasks.Command("PlayIsland");
+            if (!string.IsNullOrEmpty(cmd) && CoreOwn.Under(CoreOwn.GitHubDir(), cmd) && !Tasks.Remove("PlayIsland")) Log("removing the GitHub logon task", new Exception("Windows refused"));
+        }
+        catch (Exception e) { Log("removing the GitHub logon task", e); }
+        try { if (File.Exists(StartLnk)) File.Delete(StartLnk); } catch (Exception e) { Log("removing the Startup shortcut", e); }
+    }
+    // Store: the GitHub island may already be running, from its own Start with Windows. Two islands must not share the PC
+    public static bool SettleGitHubCore()
+    {
+        if (!Packaged()) return true;
+        if (!GitHubCoreRunning() && !GitHubAutostart()) return true;
+        string text = Lang.T("The GitHub version of PlayIsland is running, or still starts with Windows.\n\nClose it and turn off its Start with Windows, so only this Store copy runs?");
+        if (System.Windows.MessageBox.Show(text, "PlayIsland", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Question) != System.Windows.MessageBoxResult.Yes) return false;
+        StopCoresWhere(CoreOwn.IsGitHubCorePath);
+        DisableGitHubAutostart();
+        return !GitHubCoreRunning();
+    }
+    // GitHub: leave a Store island alone
+    public static bool SettlePackagedCore()
+    {
+        if (Packaged() || !PackagedCoreRunning()) return true;
+        System.Windows.MessageBox.Show(Lang.T("The Microsoft Store copy of PlayIsland is running. Close that copy first. This GitHub copy will not stop it."), "PlayIsland", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
+        return false;
     }
     // false: password.txt is empty or cannot be read, so nothing can be signed and the lock would not listen
     public static bool Request(string r)
@@ -295,7 +365,11 @@ static class Sys
     public static void SetStartup(bool on)
     {
         // the installed island itself, also while an update runs from the temp folder
-        string exe = App("PlayIslandCore.exe"); if (!File.Exists(exe)) exe = IOPath.Combine(InstallDir, "PlayIslandCore.exe");
+        string exe = CorePath();
+        // Store: never fall back to the GitHub folder. GitHub: never point the task at a packaged core
+        if (!File.Exists(exe) && !Packaged()) exe = IOPath.Combine(InstallDir, "PlayIslandCore.exe");
+        if (Packaged() && CoreOwn.IsGitHubCorePath(exe)) { Log("Start with Windows", new Exception("the Store copy will not start the GitHub core")); return; }
+        if (!Packaged() && CoreOwn.IsPackagedPath(exe)) { Log("Start with Windows", new Exception("the GitHub copy will not start the Store core")); return; }
         if (on && AddTask(exe)) { try { File.Delete(StartLnk); } catch (Exception e) { Log("removing the Startup shortcut", e); } return; }
         if (on)
         {
