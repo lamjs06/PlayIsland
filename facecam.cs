@@ -85,6 +85,7 @@ public static class FaceCam {
   // (straight on, then up / right / down / left). Reports progress via State.
   static void Run(bool enroll) {
     try {
+      if (string.IsNullOrEmpty(Device) || Device.IndexOfAny(new[] { '"', '\r', '\n' }) >= 0) { State = Failed; Error = "camera name"; return; }
       var psi = new ProcessStartInfo(Ffmpeg,
         "-loglevel error -f dshow -video_size 640x360 -framerate 30 -pixel_format nv12 -i video=\"" + Device + "\" " +
         "-vf \"fps=" + (enroll ? 20 : 15) + ",scale=" + FW + ":" + FH + ",format=bgra\" -f rawvideo -");

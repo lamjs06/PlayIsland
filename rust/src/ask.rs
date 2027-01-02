@@ -13,10 +13,14 @@ pub fn card(m: &Model) -> (f32, f32) { (WIDE, if m.x.ask.tall > 0.0 { m.x.ask.ta
 fn high(c: &Card) -> f32 { match c { Card::Weather { .. } | Card::Time { .. } => 2.84, Card::Place { .. } => (WIDE - 2.0 * SIDE) * brain::MAP.1 / brain::MAP.0, Card::Remind { .. } => 2.53 } }
 /// the words of the card
 fn words(m: &Model) -> &str { let a = &m.x.ask; if a.why.is_empty() { &a.out } else { tr(a.why) } }
-/// how large the text is and how high, in P: smaller only when a long one would meet the foot
+/// how large the text is and how high, in P: smaller only when a long one would meet the foot.
+/// The height is what DirectWrite needs, not a multiple of LINE: one line of Segoe UI is taller than LINE.
 pub fn text(p: &Pen, m: &Model, u: f32) -> (f32, f32) {
-    let s = words(m); if s.is_empty() { return (TEXT, 0.0); } let room = (card(m).1 - HEAD - FOOT - m.x.ask.cards.iter().map(|c| high(c) + GAP).sum::<f32>()).max(LINE); let fits = |z: f32, h: f32| p.g.fits(s, Fam::Text, z * u, 600, (WIDE - 1.6) * u, h * u);
-    let mut z = TEXT; while z > 0.3 && !fits(z, room) { z -= 0.02; } let mut h = LINE; while h < room && !fits(z, h) { h += LINE / 2.0; } (z, h.min(room))
+    let s = words(m); if s.is_empty() { return (TEXT, 0.0); } let room = (card(m).1 - HEAD - FOOT - m.x.ask.cards.iter().map(|c| high(c) + GAP).sum::<f32>()).max(LINE); let wide = (WIDE - 1.6) * u;
+    let fits = |z: f32| p.g.fits(s, Fam::Text, z * u, 600, wide, room * u);
+    let mut z = TEXT; while z > 0.3 && !fits(z) { z -= 0.02; }
+    let h = p.g.layout(s, Fam::Text, z * u, 600, wide, true).map(|l| layout_h(&l) / u).unwrap_or(room);
+    (z, h.max(LINE).min(room))
 }
 /// how far down the words and the small cards reach, in P: below that the glass gets lighter
 pub fn filled(p: &Pen, m: &Model, u: f32) -> f32 { HEAD + text(p, m, u).1 + m.x.ask.cards.iter().map(|c| high(c) + GAP).sum::<f32>() * 0.85 + 0.3 }
@@ -94,8 +98,14 @@ fn small(p: &Pen, m: &Model, c: &Card, q: R, u: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// the card fits on every screen, and three small cards with a long text do not meet the foot
+    /// the card fits on every screen, a short answer is one line, and a long text with two small cards does not meet the foot
     #[test] fn the_card_stays_on_the_screen() { for (h, u, top) in [(1080.0, 32.0, 4.0), (720.0, 32.0, 4.0), (1080.0, 62.0, 8.0), (2160.0, 94.0, 13.0), (600.0, 32.0, 4.0), (800.0, 46.0, 7.0)] { let t = tall(h, u, top); assert!(top + (DOWN + t) * u <= h && t >= 7.0, "{h} {u}"); } assert_eq!(tall(1080.0, 32.0, 4.0), TALL);
-        unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); } let g = Gfx::new().unwrap(); let c = g.ctx().unwrap(); let p = Pen::new(&g, &c); let mut m = Model::default(); m.x.ask.out = "Yes.".into(); let (z, one) = text(&p, &m, 32.0); assert!(z == TEXT && one < 0.6); m.x.ask.out = "word ".repeat(90); m.x.ask.cards = vec![Card::Remind { text: "umbrella".into(), at: 0 }; 2]; let (z, h) = text(&p, &m, 32.0); assert!(z == TEXT && HEAD + h + 2.0 * (2.53 + GAP) + FOOT <= TALL + 0.01, "{z} {h}"); }
+        unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); } let g = Gfx::new().unwrap(); let c = g.ctx().unwrap(); let p = Pen::new(&g, &c); let mut m = Model::default();
+        let need = |s: &str, z: f32, u: f32| g.layout(s, Fam::Text, z * u, 600, (WIDE - 1.6) * u, true).map(|l| layout_h(&l) / u).unwrap();
+        m.x.ask.out = "Yes.".into(); let (z, one) = text(&p, &m, 32.0); let one_need = need("Yes.", z, 32.0);
+        assert!(z == TEXT && one_need <= one + 0.001 && g.fits("Yes.", Fam::Text, z * 32.0, 600, (WIDE - 1.6) * 32.0, (one + 0.1) * 32.0) && HEAD + one + FOOT <= card(&m).1 + 0.01, "{z} {one} {one_need}");
+        let mut lines = windows::Win32::Graphics::DirectWrite::DWRITE_TEXT_METRICS::default(); unsafe { g.layout("Yes.", Fam::Text, z * 32.0, 600, (WIDE - 1.6) * 32.0, true).unwrap().GetMetrics(&mut lines).unwrap(); } assert_eq!(lines.lineCount, 1);
+        m.x.ask.out = "word ".repeat(90); m.x.ask.cards = vec![Card::Remind { text: "umbrella".into(), at: 0 }; 2]; let (z, h) = text(&p, &m, 32.0); let long = words(&m).to_string(); let long_need = need(&long, z, 32.0);
+        assert!(long_need <= h + 0.001 && g.fits(&long, Fam::Text, z * 32.0, 600, (WIDE - 1.6) * 32.0, (h + 0.1) * 32.0) && HEAD + h + 2.0 * (2.53 + GAP) + FOOT <= TALL + 0.01, "{z} {h} {long_need}"); }
     #[test] fn a_second_question_knows_the_first() { assert_eq!(prompt(&[], "Hi"), "Hi"); let s = prompt(&[("How tall is it?".into(), "4,095 m".into())], "And in feet?"); assert!(s.contains("4,095 m") && s.ends_with("And in feet?")); }
 }

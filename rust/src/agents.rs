@@ -26,12 +26,13 @@ pub fn apply(old: &Value, d: &Value, now: f64) -> Option<Value> {
         // the file it changed last stays, as long as it is the same session
         "UserPromptSubmit" => { let id = sid.clone(); let f = if s["session"] == id { s["file"].clone() } else { Value::Null }; s = json!({ "work": "working", "since": now, "steps": [], "session": id }); if !f.is_null() { s["file"] = f; } }
         "PreInvocation" => {
-            if d["invocationNum"].as_u64() == Some(0) { let id = sid.clone(); let f = if s["session"] == id { s["file"].clone() } else { Value::Null }; s = json!({ "work": "working", "since": now, "steps": [], "session": id }); if !f.is_null() { s["file"] = f; } }
+            // protojson leaves invocationNum 0 out, so a missing number is the first call of the turn
+            if d["invocationNum"].as_u64().unwrap_or(0) == 0 { let id = sid.clone(); let f = if s["session"] == id { s["file"].clone() } else { Value::Null }; s = json!({ "work": "working", "since": now, "steps": [], "session": id }); if !f.is_null() { s["file"] = f; } }
             else { if s["since"].is_null() { s["since"] = json!(now); } work(&mut s, "working"); }
         }
         "Notification" => { if d["notification_type"].as_str().map_or(true, |t| t == "permission_prompt") { work(&mut s, "approval") } else { return None } }
         "PermissionRequest" => if tool == "AskUserQuestion" { return None } else { if s["since"].is_null() { s["since"] = json!(now); } work(&mut s, "approval") },
-        "Stop" | "SessionEnd" => { if s["work"] == "input" && ev == "Stop" { return None; } work(&mut s, "done"); finish(&mut s); s["saving"] = json!(false); }
+        "Stop" | "SessionEnd" => { if s["work"] == "input" && ev == "Stop" { return None; } if ev == "Stop" && d["fullyIdle"] == false { if s["since"].is_null() { s["since"] = json!(now); } work(&mut s, "working"); } else { work(&mut s, "done"); finish(&mut s); s["saving"] = json!(false); } }
         "PreToolUse" | "PostToolUse" | "PostToolUseFailure" => {
             let pre = ev == "PreToolUse"; if s["since"].is_null() { s["since"] = json!(now); }
             work(&mut s, if pre && tool == "AskUserQuestion" { "input" } else { "working" });
@@ -221,7 +222,11 @@ mod tests {
         assert_eq!(s["work"], "input");
         s = e(&s, json!({"hookEventName": "PostToolUse", "conversationId": "c1", "toolCall": {"name": "ask_question", "args": {}}}));
         assert_eq!(s["work"], "working");
+        s = e(&s, json!({"hookEventName": "Stop", "conversationId": "c1", "fullyIdle": false}));
+        assert_eq!(s["work"], "working", "background tasks still run");
         s = e(&s, json!({"hookEventName": "Stop", "conversationId": "c1", "fullyIdle": true}));
         assert_eq!((&s["work"], &s["saving"]), (&json!("done"), &json!(false)));
+        let t = e(&Value::Null, json!({"hookEventName": "PreInvocation", "conversationId": "c2"}));
+        assert_eq!(t["work"], "working", "a missing invocationNum is the first call");
     }
 }
